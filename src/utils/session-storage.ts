@@ -9,6 +9,8 @@ import { FeedbackSessionStatus, MCPError, FeedbackData } from '../types/index.js
 export interface SessionData {
   workSummary: string;
   feedback: FeedbackData[];
+  threadId?: string;     // 所属对话线程（聊天页用）
+  createdAt?: number;    // 会话创建时间（startTime 会因静默续期被刷新）
   startTime: number;
   timeout: number;
   status?: FeedbackSessionStatus;

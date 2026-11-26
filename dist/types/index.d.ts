@@ -27,6 +27,8 @@ export interface FeedbackData {
     timestamp: number;
     sessionId: string;
     shouldCloseAfterSubmit?: boolean;
+    threadId?: string;
+    endConversation?: boolean;
 }
 export interface ImageData {
     name: string;

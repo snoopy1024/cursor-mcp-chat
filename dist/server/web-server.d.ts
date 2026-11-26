@@ -3,6 +3,7 @@
  */
 import { IncomingMessage, ServerResponse } from 'http';
 import { Config, FeedbackData, FeedbackSessionSnapshot } from '../types/index.js';
+import { PendingInstruction } from '../utils/pending-instruction-store.js';
 /** MCP Streamable HTTP transport 处理函数类型（被 mcp-server.ts 注入） */
 export type McpHttpHandler = (req: IncomingMessage, res: ServerResponse, parsedBody?: unknown) => Promise<void>;
 /**
@@ -24,6 +25,11 @@ export declare class WebServer {
     private consecutiveTimeouts;
     private static readonly MAX_CONSECUTIVE_TIMEOUTS;
     private static readonly RESULT_RETENTION_MS;
+    private static readonly HARD_CAP_MS;
+    private static readonly FUSE_IDLE_MS;
+    private lastHumanActivityAt;
+    private hub;
+    private readonly processKey;
     static readonly MAX_WAIT_SECONDS: number;
     constructor(config: Config);
     /**
@@ -63,10 +69,23 @@ export declare class WebServer {
      * 服务端超时处理：把等待中的会话转换为可轮询的 timed_out 状态。
      */
     private handleSessionTimeout;
+    /** 用户有了任何操作（回复/排队）：重置熔断计时 */
+    private markHumanActivity;
+    /** AI 通过 check_pending_instructions 取走指令后调用：把聊天页里的排队气泡标记为已送达 */
+    onInstructionsConsumed(items: PendingInstruction[]): void;
+    /** 会话已结束时收到聊天页的回复：存为排队指令 */
+    private queueAsPending;
+    /** AI 以“续等”方式回来时，如果用户已排队了指令，直接作为结果送达 */
+    private completeSessionWithQueued;
+    /** work_summary 只是 "." 之类的占位符：表示 AI 在续等，而不是发了一份新汇报 */
+    private static isStandbySummary;
     /**
      * 创建反馈会话，立即返回句柄，不在 MCP 请求中等待浏览器回复。
      */
-    createFeedbackSession(workSummary: string, timeoutSeconds: number): Promise<FeedbackSessionSnapshot>;
+    createFeedbackSession(workSummary: string, timeoutSeconds: number, opts?: {
+        title?: string;
+        openPage?: boolean;
+    }): Promise<FeedbackSessionSnapshot>;
     /**
      * 最多等待一小段时间，避免触发 Cursor 的长 MCP 请求超时。
      */

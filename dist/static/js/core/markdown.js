@@ -1,0 +1,49 @@
+// Markdown 渲染：marked 解析 -> DOMPurify 过滤（防 XSS）-> highlight.js 高亮 -> 代码块加复制按钮
+import { h, copyText } from './utils.js';
+
+const { marked, DOMPurify, hljs } = window;
+
+marked.use({ gfm: true, breaks: true });
+
+DOMPurify.addHook('afterSanitizeAttributes', (node) => {
+  if (node.tagName === 'A') {
+    node.setAttribute('target', '_blank');
+    node.setAttribute('rel', 'noopener noreferrer');
+  }
+});
+
+function enhanceCodeBlocks(root) {
+  root.querySelectorAll('pre > code').forEach((code) => {
+    const pre = code.parentElement;
+    const lang = (/language-([\w+-]+)/.exec(code.className) || [])[1] || '';
+    if (lang && hljs.getLanguage(lang)) {
+      try {
+        hljs.highlightElement(code);
+      } catch {
+        // 高亮失败就保持纯文本
+      }
+    }
+    const copy = h('button', { type: 'button', text: '复制' });
+    copy.addEventListener('click', async () => {
+      const ok = await copyText(code.textContent || '');
+      copy.textContent = ok ? '已复制' : '复制失败';
+      setTimeout(() => (copy.textContent = '复制'), 1400);
+    });
+    const block = h('div', { class: 'code-block' }, h('div', { class: 'code-head' }, h('span', { text: lang || 'text' }), copy));
+    pre.classList.add('in-block');
+    pre.replaceWith(block);
+    block.append(pre);
+  });
+
+  root.querySelectorAll('table').forEach((t) => {
+    const wrap = h('div', { class: 'table-wrap' });
+    t.replaceWith(wrap);
+    wrap.append(t);
+  });
+}
+
+export function renderMarkdown(el, markdown) {
+  const html = DOMPurify.sanitize(marked.parse(markdown || ''));
+  el.innerHTML = html;
+  enhanceCodeBlocks(el);
+}

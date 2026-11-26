@@ -1,0 +1,81 @@
+/**
+ * 对话线程存储
+ *
+ * 目录结构（默认 ~/.mcp-feedback-collector/threads）：
+ *   index.json            线程元信息列表
+ *   <threadId>.jsonl      消息流水，一行一条
+ *   <threadId>.files/     用户上传的图片
+ *
+ * 每次操作都重新读盘（不做内存缓存），多个 MCP 进程共享同一目录也不会互相覆盖旧数据。
+ */
+import { ImageData } from '../../types/index.js';
+export type ThreadStatus = 'waiting' | 'working' | 'ended';
+export type MessageRole = 'ai' | 'user' | 'system';
+/** report=AI 汇报；reply=用户回复；queued=AI 工作中排队的指令；standby=自动待机提示；notice=系统提示 */
+export type MessageKind = 'report' | 'reply' | 'queued' | 'standby' | 'notice';
+export interface StoredImage {
+    name: string;
+    type: string;
+    size: number;
+    file: string;
+}
+export interface ThreadMessage {
+    id: string;
+    role: MessageRole;
+    kind: MessageKind;
+    text: string;
+    ts: number;
+    images?: StoredImage[] | undefined;
+    sessionId?: string | undefined;
+    pendingId?: string | undefined;
+    delivered?: boolean | undefined;
+    count?: number | undefined;
+}
+export interface ThreadMeta {
+    id: string;
+    title: string;
+    titleSource: 'ai' | 'auto';
+    processKey?: string | undefined;
+    createdAt: number;
+    updatedAt: number;
+    status: ThreadStatus;
+    statusSince: number;
+    preview: string;
+    messageCount: number;
+    lastAiAt: number;
+    waitingSessionId?: string | undefined;
+    lastSessionId?: string | undefined;
+}
+export type NewMessage = Omit<ThreadMessage, 'id' | 'ts'> & {
+    id?: string;
+    ts?: number;
+};
+/** 取第一行有意义的文字，去掉 Markdown 符号，用于列表预览 */
+export declare function makePreview(text: string): string;
+/** 没有 AI 传入标题时，用第一条汇报的首行当标题 */
+export declare function deriveTitle(text: string): string;
+export declare const ThreadStore: {
+    list(): ThreadMeta[];
+    get(id: string): ThreadMeta | undefined;
+    findByTitle(title: string): ThreadMeta | undefined;
+    /** 没有标题时：同一个 MCP 进程的汇报归到同一个“自动命名”线程 */
+    findByProcessKey(processKey: string): ThreadMeta | undefined;
+    create(input: {
+        title: string;
+        titleSource: "ai" | "auto";
+        processKey?: string | undefined;
+    }): ThreadMeta;
+    update(id: string, patch: Partial<ThreadMeta>): ThreadMeta | undefined;
+    append(id: string, input: NewMessage): ThreadMessage;
+    messages(id: string, limit?: number): ThreadMessage[];
+    lastMessage(id: string): ThreadMessage | undefined;
+    patchMessage(id: string, msgId: string, patch: Partial<ThreadMessage>): ThreadMessage | undefined;
+    /** 把用户上传的图片（data URL）写成文件，返回可存进消息里的元信息 */
+    saveImages(id: string, msgId: string, images: ImageData[]): StoredImage[];
+    /** 校验后返回图片文件的绝对路径（防目录穿越） */
+    filePath(id: string, file: string): string | null;
+    remove(id: string): boolean;
+};
+/** 对外（HTTP / Socket）暴露的消息格式：图片带上可访问的 url */
+export declare function publicMessage(threadId: string, m: ThreadMessage): Record<string, unknown>;
+//# sourceMappingURL=thread-store.d.ts.map

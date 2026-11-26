@@ -2,9 +2,15 @@
  * 集成测试 - 完整的反馈收集流程
  */
 
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import { MCPServer } from '../server/mcp-server.js';
 import { createDefaultConfig } from '../config/index.js';
 import { ImageData } from '../types/index.js';
+
+// 对话线程会落盘：测试用临时目录，别污染真实数据
+process.env['MCP_FEEDBACK_DATA_DIR'] = fs.mkdtempSync(path.join(os.tmpdir(), 'cf-test-'));
 
 describe('集成测试', () => {
   let mcpServer: MCPServer;
@@ -116,7 +122,7 @@ describe('集成测试', () => {
 
     test('应该能够访问JavaScript文件', async () => {
       const status = mcpServer.getStatus();
-      const response = await fetch(`http://localhost:${status.webPort}/app.js`);
+      const response = await fetch(`http://localhost:${status.webPort}/js/main.js`);
       
       expect(response.status).toBe(200);
       expect(response.headers.get('content-type')).toContain('javascript');
@@ -124,10 +130,29 @@ describe('集成测试', () => {
 
     test('应该能够访问CSS文件', async () => {
       const status = mcpServer.getStatus();
-      const response = await fetch(`http://localhost:${status.webPort}/style.css`);
+      const response = await fetch(`http://localhost:${status.webPort}/css/tokens.css`);
       
       expect(response.status).toBe(200);
       expect(response.headers.get('content-type')).toContain('css');
+    });
+
+    test('旧版页面仍可访问', async () => {
+      const status = mcpServer.getStatus();
+      const page = await fetch(`http://localhost:${status.webPort}/legacy/`);
+      const script = await fetch(`http://localhost:${status.webPort}/legacy/app.js`);
+
+      expect(page.status).toBe(200);
+      expect(script.status).toBe(200);
+    });
+
+    test('对话线程接口可用', async () => {
+      const status = mcpServer.getStatus();
+      const response = await fetch(`http://localhost:${status.webPort}/api/threads`);
+      const data = await response.json() as { success: boolean; threads: unknown[] };
+
+      expect(response.status).toBe(200);
+      expect(data.success).toBe(true);
+      expect(Array.isArray(data.threads)).toBe(true);
     });
 
     test('应该能够访问测试页面', async () => {

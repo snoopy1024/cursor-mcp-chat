@@ -1,0 +1,52 @@
+/* 设计变量：默认深色，跟随系统切换浅色 */
+:root {
+  color-scheme: dark;
+  --bg: #212121;
+  --bg-elev: #2b2b2b;
+  --sidebar-bg: #171717;
+  --border: #353535;
+  --border-soft: #2c2c2c;
+  --text: #ececec;
+  --text-dim: #a3a3a3;
+  --text-faint: #707070;
+  --user-bubble: #323232;
+  --accent: #d97757;
+  --accent-hover: #e58a6b;
+  --accent-fg: #ffffff;
+  --ok: #4ec9b0;
+  --warn: #e5a54b;
+  --info: #6aa7ff;
+  --danger: #f0616d;
+  --code-bg: #171717;
+  --code-head: #232323;
+  --hover: rgba(255, 255, 255, 0.06);
+  --active: rgba(255, 255, 255, 0.11);
+  --shadow: 0 10px 34px rgba(0, 0, 0, 0.4);
+  --radius: 14px;
+  --radius-sm: 8px;
+  --font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, sans-serif;
+  --mono: ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
+  --col-width: 780px;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+    --bg: #ffffff;
+    --bg-elev: #f4f4f4;
+    --sidebar-bg: #f7f7f8;
+    --border: #e3e3e3;
+    --border-soft: #ececec;
+    --text: #1f1f1f;
+    --text-dim: #666666;
+    --text-faint: #9a9a9a;
+    --user-bubble: #f0f0f0;
+    --accent: #c4623f;
+    --accent-hover: #b25535;
+    --code-bg: #f6f6f7;
+    --code-head: #ececee;
+    --hover: rgba(0, 0, 0, 0.05);
+    --active: rgba(0, 0, 0, 0.09);
+    --shadow: 0 10px 34px rgba(0, 0, 0, 0.12);
+  }
+}

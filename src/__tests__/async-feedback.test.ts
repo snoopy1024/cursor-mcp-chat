@@ -1,6 +1,12 @@
 import { jest } from '@jest/globals';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import { createDefaultConfig } from '../config/index.js';
 import { WebServer } from '../server/web-server.js';
+
+// 对话线程会落盘：测试用临时目录，别污染真实数据
+process.env['MCP_FEEDBACK_DATA_DIR'] = fs.mkdtempSync(path.join(os.tmpdir(), 'cf-test-'));
 
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -57,6 +63,6 @@ describe('异步反馈会话', () => {
 
     const result = webServer.pollFeedback(snapshot.session_id);
     expect(result.status).toBe('timed_out');
-    expect(result.feedback[0]?.text).toContain('用户暂时未回复');
+    expect(result.feedback[0]?.text).toContain('[待机]');
   });
 });

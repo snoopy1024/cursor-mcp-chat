@@ -1,0 +1,14 @@
+.lightbox {
+  position: fixed; inset: 0; z-index: 80; background: rgba(0, 0, 0, 0.85);
+  display: none; place-content: center; cursor: zoom-out;
+}
+.lightbox.show { display: grid; }
+.lightbox img { max-width: 94vw; max-height: 92vh; border-radius: 10px; }
+
+.toasts { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); z-index: 90; display: flex; flex-direction: column; gap: 8px; align-items: center; }
+.toast {
+  background: var(--bg-elev); border: 1px solid var(--border); box-shadow: var(--shadow);
+  padding: 8px 18px; border-radius: 999px; font-size: 14px;
+}
+.toast.error { color: var(--danger); border-color: rgba(240, 97, 109, 0.5); }
+.toast.ok { color: var(--ok); }

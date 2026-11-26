@@ -6,6 +6,8 @@ import { FeedbackSessionStatus, FeedbackData } from '../types/index.js';
 export interface SessionData {
     workSummary: string;
     feedback: FeedbackData[];
+    threadId?: string;
+    createdAt?: number;
     startTime: number;
     timeout: number;
     status?: FeedbackSessionStatus;

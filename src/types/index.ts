@@ -34,6 +34,8 @@ export interface FeedbackData {
   timestamp: number;
   sessionId: string;
   shouldCloseAfterSubmit?: boolean; // 提交后是否关闭页面
+  threadId?: string;                // 新版聊天页：所属对话线程
+  endConversation?: boolean;        // 新版聊天页：本次回复同时结束对话
 }
 
 // 图片数据类型

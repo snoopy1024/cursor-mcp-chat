@@ -11,6 +11,7 @@ export interface PendingInstruction {
     id: string;
     content: string;
     createdAt: number;
+    threadId?: string | undefined;
 }
 export interface ConsumedInstruction extends PendingInstruction {
     consumedAt: number;
@@ -19,7 +20,9 @@ export declare const PendingInstructionStore: {
     /**
      * 添加一条临时指令到队列尾部
      */
-    add(content: string): PendingInstruction;
+    add(content: string, opts?: {
+        threadId?: string | undefined;
+    }): PendingInstruction;
     /**
      * 列出当前 pending 队列（不消费、用于 web UI 显示）
      */

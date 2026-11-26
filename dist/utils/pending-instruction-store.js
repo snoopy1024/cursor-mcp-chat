@@ -65,7 +65,7 @@ export const PendingInstructionStore = {
     /**
      * 添加一条临时指令到队列尾部
      */
-    add(content) {
+    add(content, opts) {
         const trimmed = (content || '').trim().slice(0, MAX_CONTENT_LEN);
         if (!trimmed) {
             throw new Error('Instruction content is empty');
@@ -74,6 +74,7 @@ export const PendingInstructionStore = {
             id: randomUUID(),
             content: trimmed,
             createdAt: Date.now(),
+            threadId: opts?.threadId,
         };
         const store = readStore();
         store.pending.push(inst);

@@ -18,6 +18,7 @@ export interface PendingInstruction {
   id: string;
   content: string;
   createdAt: number;
+  threadId?: string | undefined; // 来自聊天页时记录所属对话
 }
 
 export interface ConsumedInstruction extends PendingInstruction {
@@ -85,7 +86,7 @@ export const PendingInstructionStore = {
   /**
    * 添加一条临时指令到队列尾部
    */
-  add(content: string): PendingInstruction {
+  add(content: string, opts?: { threadId?: string | undefined }): PendingInstruction {
     const trimmed = (content || '').trim().slice(0, MAX_CONTENT_LEN);
     if (!trimmed) {
       throw new Error('Instruction content is empty');
@@ -94,6 +95,7 @@ export const PendingInstructionStore = {
       id: randomUUID(),
       content: trimmed,
       createdAt: Date.now(),
+      threadId: opts?.threadId,
     };
     const store = readStore();
     store.pending.push(inst);

@@ -1,0 +1,1 @@
+{"version":3,"file":"threads.d.ts","sourceRoot":"","sources":["../../../src/server/routes/threads.ts"],"names":[],"mappings":"AAAA;;GAEG;AAEH,OAAO,OAAO,MAAM,SAAS,CAAC;AAE9B,OAAO,EAAE,UAAU,EAAE,MAAM,uBAAuB,CAAC;AAInD,wBAAgB,oBAAoB,CAAC,GAAG,EAAE,OAAO,CAAC,WAAW,EAAE,GAAG,EAAE,UAAU,EAAE,eAAe,EAAE,MAAM,IAAI,GAAG,IAAI,CAmDjH"}

@@ -140,6 +140,7 @@ export class MCPServer {
     }
 
     for (const [key, val] of Object.entries(args)) {
+      if (key === 'title' || key === 'project') continue; // 标题不是汇报内容
       if (typeof val === 'string' && val.trim().length > 0) {
         logger.info(`参数兜底: 将未知参数 "${key}" 作为 work_summary 使用`);
         return val;
@@ -160,9 +161,13 @@ export class MCPServer {
         description:
           'Create a feedback session and return immediately. The result contains session_id. ' +
           `After this tool returns, call wait_feedback with that session_id (max ${WebServer.MAX_WAIT_SECONDS} seconds per call), ` +
-          'then poll_feedback if needed. Do not call collect_feedback repeatedly for the same session.',
+          'then poll_feedback if needed. Do not call collect_feedback repeatedly for the same session. ' +
+          'Pass the same short `title` (project or task name) on every call so reports are grouped into one conversation in the chat page. ' +
+          'If a wait result says [待机] (standby), call collect_feedback again with work_summary set to "." and the same title; do not rewrite the report.',
         inputSchema: {
-          work_summary: z.string().optional().describe('AI工作汇报内容，描述AI完成的工作和结果'),
+          title: z.string().optional().describe('对话标题（项目名或任务名）。同名标题的汇报会归入聊天页里的同一个对话，每次调用都传同一个'),
+          project: z.string().optional().describe('Alias for title'),
+          work_summary: z.string().optional().describe('AI工作汇报内容（支持 Markdown）。续等时只填 "."'),
           summary: z.string().optional().describe('Alias for work_summary'),
           message: z.string().optional().describe('Alias for work_summary'),
           content: z.string().optional().describe('Alias for work_summary'),
@@ -178,7 +183,10 @@ export class MCPServer {
         const workSummary = this.extractWorkSummary(args);
         const timeoutSeconds = this.config.dialogTimeout;
         await this.ensureWebServer();
-        const session = await this.webServer.createFeedbackSession(workSummary, timeoutSeconds);
+        const rawTitle = [args['title'], args['project']].find((v) => typeof v === 'string' && v.trim()) as string | undefined;
+        const session = await this.webServer.createFeedbackSession(workSummary, timeoutSeconds, {
+          ...(rawTitle ? { title: rawTitle.trim() } : {})
+        });
         logger.mcp('collect_feedback', { work_summary: workSummary, session_id: session.session_id }, session);
         return {
           content: [{
@@ -266,6 +274,7 @@ export class MCPServer {
             'After completing them, call check_pending_instructions again to check for more.',
           ];
           logger.info(`check_pending_instructions: 取走 ${taken.length} 条`);
+          this.webServer.onInstructionsConsumed(taken);
           return {
             content: [{ type: 'text', text: lines.join('\n') }],
             isError: false

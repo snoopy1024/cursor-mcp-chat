@@ -1,0 +1,59 @@
+/**
+ * 对话中枢
+ *
+ * 把“反馈会话”的生命周期事件翻译成聊天线程里的消息，
+ * 并通过 Socket.IO 实时推送给聊天页：
+ *   hub:thread           线程元信息变化（状态、标题、预览）
+ *   hub:message          新消息
+ *   hub:message_update   已有消息被更新（例如待机次数累加、排队指令被取走）
+ *   hub:thread_removed   线程被删除
+ */
+import { ImageData } from '../../types/index.js';
+import { PendingInstruction } from '../../utils/pending-instruction-store.js';
+import { ThreadMeta } from './thread-store.js';
+type Emit = (event: string, payload: unknown) => void;
+export declare class HubService {
+    private readonly emit;
+    private readonly processKey;
+    /** 本进程最近使用的线程：AI 续等（work_summary 为 "."）且没带标题时归到它 */
+    private lastThreadId;
+    constructor(emit: Emit, processKey: string);
+    private pushThread;
+    private pushMessage;
+    private pushUpdate;
+    /** AI 发起（或续等）一个反馈会话：落一条 AI 消息，线程进入“等你回复” */
+    attachSession(p: {
+        sessionId: string;
+        workSummary: string;
+        title?: string | undefined;
+        standby: boolean;
+    }): ThreadMeta;
+    /** 用户通过页面回复了 AI */
+    recordUserReply(p: {
+        threadId: string;
+        sessionId: string;
+        text: string;
+        images?: ImageData[] | undefined;
+        end?: boolean | undefined;
+    }): void;
+    /** AI 工作中（或会话已结束）时，用户排队了一条指令 */
+    recordQueued(p: {
+        threadId: string;
+        text: string;
+        pendingId: string;
+    }): void;
+    /** AI 取走了排队指令：把对应气泡标记为“已送达” */
+    recordConsumed(items: PendingInstruction[]): void;
+    /** 会话超时：普通情况记为“自动待机”（同一条气泡累加次数），熔断则结束线程 */
+    recordTimeout(p: {
+        threadId: string;
+        fused: boolean;
+        idleMinutes: number;
+    }): void;
+    private standbyText;
+    /** AI 已拿到指令（例如续等时直接带走排队指令） */
+    markWorking(threadId: string): void;
+    removeThread(threadId: string): boolean;
+}
+export {};
+//# sourceMappingURL=hub-service.d.ts.map
