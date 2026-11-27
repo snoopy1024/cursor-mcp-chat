@@ -65,6 +65,10 @@ export function createPathAttachments(root, onChange) {
     },
     list: () => listOf(current).slice(),
     count: () => listOf(current).length,
+    /** 撤回回来的路径卡片：已经是核对过的，直接加到这个对话的路径附件里 */
+    addRefs(threadId, refs) {
+      if (refs.length) add(threadId, refs);
+    },
     /** 发送或放进待发送区之后清空（默认清当前对话的；放进待发送区期间切走了对话时，要清原来那个） */
     clear(threadId = current) {
       set(threadId, []);

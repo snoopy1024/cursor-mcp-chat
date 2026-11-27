@@ -1,7 +1,7 @@
 // 单条消息的渲染：AI（Markdown，无气泡）/ 用户（右侧气泡，可带图片）/ 系统提示
 import { store } from '../core/state.js';
+import { bus } from '../core/bus.js';
 import { api } from '../core/api.js';
-import { staged } from '../core/staged.js';
 import { outbox } from '../core/outbox.js';
 import { h, fmtTime, fmtElapsed, copyText } from '../core/utils.js';
 import { icon } from '../core/icons.js';
@@ -11,17 +11,17 @@ import { openLightbox } from './lightbox.js';
 import { renderPathChips } from './path-chip.js';
 import { toast } from './toast.js';
 
-// 撤回一条“已发出但 AI 还没取走”的指令：原文放回待发送区，可以改了再发
+// 撤回一条“排队中、AI 还没取走”的指令：气泡直接消失（服务端标记撤回后推回更新，见 message-list.js），
+// 原文和图片回到输入框（见 composer.js 的 composer:restore），改完直接发
 function withdrawButton(m) {
-  const btn = h('button', { type: 'button', title: '撤回这条指令，放回待发送区重新编辑', text: '撤回' });
+  const btn = h('button', { type: 'button', title: '撤回这条指令，内容回到输入框', text: '撤回' });
   btn.addEventListener('click', async () => {
     const threadId = store.get('activeId');
     if (!threadId || !m.pendingId) return;
     btn.disabled = true;
     try {
       const { text, images } = await api.withdraw(threadId, m.pendingId);
-      staged.add(threadId, { text, images });
-      toast('已撤回，放回了待发送区', 'ok');
+      bus.emit('composer:restore', { threadId, text, images });
     } catch (e) {
       btn.disabled = false;
       toast(e.message, 'error'); // 多半是 AI 刚好取走了
@@ -30,11 +30,12 @@ function withdrawButton(m) {
   return btn;
 }
 
-// 排队指令气泡底部的状态：排队中（可撤回）/ AI 已取走 / 已撤回
+// 实时发出的指令气泡底部的状态：排队中（可撤回）。
+// AI 取走之后什么都不显示，和普通发送成功的消息一模一样（返回空数组）；小字不带颜色，不抢眼。
+// 撤回的指令不会走到这里（整条消息不显示，见 core/message-visibility.js）
 function queuedStatus(m) {
-  if (m.withdrawn) return [h('span', { class: 'tag withdrawn', text: '已撤回' })];
-  if (m.delivered) return [h('span', { class: 'tag delivered', text: 'AI 已取走' })];
-  return [h('span', { class: 'tag queued', title: 'AI 调用下一个工具时就会收到', text: '已发出' }), withdrawButton(m)];
+  if (m.delivered) return [];
+  return [h('span', { class: 'q-state wait', title: 'AI 还没取走，它调用下一个工具时就会收到', text: '排队中…' }), withdrawButton(m)];
 }
 
 // 复制：图标按钮（ChatGPT 风格），成功后短暂变成对勾
@@ -108,13 +109,14 @@ function buildUser(m) {
 
   const foot = h('div', { class: 'msg-foot' }, h('span', { text: fmtTime(m.ts) }));
   if (m.kind === 'queued') {
-    foot.classList.add('pinned');
-    foot.append(...queuedStatus(m));
+    const status = queuedStatus(m);
+    if (status.length) foot.classList.add('pinned'); // 排队中要一直看得见；取走后和普通消息一样，悬停才显示时间和复制
+    foot.append(...status);
   }
   if (m.text) foot.append(copyButton(() => m.text));
   col.append(foot);
 
-  return h('div', { class: `msg user${m.withdrawn ? ' is-withdrawn' : ''}`, dataset: { id: m.id } }, col);
+  return h('div', { class: 'msg user', dataset: { id: m.id } }, col);
 }
 
 function buildSystem(m) {

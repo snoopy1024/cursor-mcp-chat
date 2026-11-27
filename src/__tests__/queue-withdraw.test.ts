@@ -14,7 +14,7 @@ beforeEach(() => {
 describe('ConsumedWatcher：发现被别的进程（钩子）取走的指令', () => {
   const consumeOne = (text: string) => {
     const inst = PendingInstructionStore.add(text, { threadId: 't_x' });
-    PendingInstructionStore.consumeAll();
+    PendingInstructionStore.consumeForThreads(['t_x']);
     return inst;
   };
 
@@ -107,7 +107,7 @@ describe('排队指令的撤回', () => {
   test('AI 已经取走：不能撤回（409），也不会把指令删掉', async () => {
     const thread = ThreadStore.create({ title: 't', titleSource: 'ai' });
     const { id } = await queue(thread.id, '马上被取走');
-    PendingInstructionStore.consumeAll(); // 模拟钩子取走
+    PendingInstructionStore.consumeForThreads([thread.id]); // 模拟钩子取走
 
     const res = await withdraw(thread.id, id);
 
@@ -130,17 +130,24 @@ describe('排队指令的撤回', () => {
     expect((await withdraw(thread.id, 'nope')).status).toBe(404);
   });
 
-  test('取走提示是幂等的：同一批指令被通知多次，只出现一条“AI 已取走”', async () => {
+  test('取走后只把气泡标记为已送达，不往聊天里插“AI 已取走”之类的系统提示；重复通知也不会重复推送', async () => {
     const thread = ThreadStore.create({ title: 't', titleSource: 'ai' });
     await queue(thread.id, '被取走');
-    const taken = PendingInstructionStore.consumeAll();
+    const taken = PendingInstructionStore.consumeForThreads([thread.id]);
     const hub = (webServer as any).hub;
+    const original = hub.pushUpdate.bind(hub);
+    let pushes = 0;
+    hub.pushUpdate = (...args: unknown[]) => {
+      pushes++;
+      return original(...args);
+    };
 
     hub.recordConsumed(taken);
     hub.recordConsumed(taken);
+    hub.pushUpdate = original;
 
-    const notices = ThreadStore.messages(thread.id).filter((m) => m.kind === 'notice' && m.text.includes('已取走'));
-    expect(notices).toHaveLength(1);
+    expect(ThreadStore.messages(thread.id).filter((m) => m.role === 'system')).toHaveLength(0);
     expect(ThreadStore.messages(thread.id).find((m) => m.kind === 'queued')?.delivered).toBe(true);
+    expect(pushes).toBe(1);
   });
 });

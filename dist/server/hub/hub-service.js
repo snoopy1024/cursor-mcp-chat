@@ -10,11 +10,13 @@
  */
 import { randomUUID } from 'crypto';
 import { PendingInstructionStore } from '../../utils/pending-instruction-store.js';
-import { ThreadStore, publicMessage, deriveTitle } from './thread-store.js';
+import { ThreadStore, publicMessage, deriveTitle, makePreview } from './thread-store.js';
 import { Liveness } from './liveness.js';
 import { stopThread } from './thread-lifecycle.js';
 /** 标题最长字数（和 ThreadStore.create 的截断保持一致） */
 export const MAX_TITLE_LENGTH = 60;
+/** 指令取走多久之内算“刚刚”：对账只隔 1.5 秒，留足余量；更久的是页面没开时的旧账，补记时不再改对话状态 */
+const RECENT_CONSUME_MS = 30_000;
 const NO_CLOCK = { deadlineOf: () => undefined, touch: () => undefined };
 export class HubService {
     emit;
@@ -24,6 +26,8 @@ export class HubService {
     lastThreadId;
     /** 每个线程上一次推给页面的“指纹”：用来发现钩子 / 别的进程改了状态 */
     pushed = new Map();
+    /** 本进程汇报过的线程：AI 没说自己是哪个对话时，就当它是这些对话之一（见 pendingScope） */
+    served = new Set();
     constructor(emit, processKey, clock = NO_CLOCK) {
         this.emit = emit;
         this.processKey = processKey;
@@ -116,6 +120,7 @@ export class HubService {
             });
         }
         this.lastThreadId = thread.id;
+        this.served.add(thread.id);
         // 续等不产生新的 AI 气泡，除非这是线程里的第一条消息
         if (!p.standby || !ThreadStore.lastMessage(thread.id)) {
             const text = p.standby ? '（AI 正在等待你的回复）' : p.workSummary;
@@ -234,10 +239,30 @@ export class HubService {
         }
     }
     /**
-     * AI 取走了排队指令：把对应气泡标记为“已送达”。
-     * 幂等：已经标记过的气泡不会再提示，所以多个进程（或钩子 + 工具）重复通知也不会刷出重复的提示。
+     * AI 主动取排队指令（check_pending_instructions）时，属于哪些对话：
+     *   传了 title（和 collect_feedback 用的同一个）→ 就是那一个对话；
+     *   没传 → 本进程汇报过的对话。找不到就是空：宁可这次不取，也不替别的对话的 AI 取走。
+     */
+    pendingScope(title) {
+        const key = title?.trim();
+        if (key) {
+            const thread = ThreadStore.findByTitle(key);
+            return thread ? [thread.id] : [];
+        }
+        return [...this.served].filter((id) => ThreadStore.get(id));
+    }
+    /**
+     * AI 取走了排队指令：把对应气泡标记为“已送达”（页面上“排队中…”随之消失，和普通消息一样），对话回到“AI 执行中”。
+     * 不再往聊天里插系统提示——气泡上的“排队中…”消失就是最好的反馈。
+     * 幂等：已经标记过的气泡不会再处理，多个进程（或钩子 + 工具）重复通知也不会重复推送。
+     * 对账来晚了、对话这时已经弹出新汇报在等你回复：只标记气泡，不能把它拉回“执行中”
+     * （否则输入框会误判成“AI 在工作”，用户没法直接回复）。
+     * 同理，取走已经是很久以前的事（页面没开时钩子取走的，页面连上来才补记）：只补气泡，不动对话状态，
+     * 不能因为补记一条旧账就把一个早已停掉的对话显示成“执行中”（也不能把“执行中”的计时重新拉长）。
+     * items 来自归档时带 consumedAt；刚取走的没有（当作刚刚）。
      */
     recordConsumed(items) {
+        const now = Date.now();
         const byThread = new Map();
         for (const it of items) {
             if (!it.threadId)
@@ -250,6 +275,7 @@ export class HubService {
             if (!ThreadStore.get(threadId))
                 continue;
             const ids = new Set(list.map((i) => i.id));
+            const recent = list.some((i) => now - (i.consumedAt ?? now) <= RECENT_CONSUME_MS);
             let newlyDelivered = 0;
             for (const m of ThreadStore.messages(threadId)) {
                 if (m.pendingId && ids.has(m.pendingId) && !m.delivered && !m.withdrawn) {
@@ -262,16 +288,12 @@ export class HubService {
             }
             if (!newlyDelivered)
                 continue;
-            const notice = ThreadStore.append(threadId, {
-                role: 'system',
-                kind: 'notice',
-                text: `AI 已取走 ${newlyDelivered} 条排队指令`,
-            });
-            this.pushMessage(threadId, notice);
+            if (!recent || ThreadStore.get(threadId)?.status === 'waiting')
+                continue;
             this.pushThread(ThreadStore.update(threadId, { status: 'working', statusSince: Date.now() }));
         }
     }
-    /** 用户在 AI 取走之前撤回了排队指令：气泡标记为“已撤回”。返回是否成功标记 */
+    /** 用户在 AI 取走之前撤回了排队指令：气泡标记为“已撤回”（页面据此让它直接消失，消息本身留在记录里）。返回是否成功标记 */
     recordWithdrawn(p) {
         if (!ThreadStore.get(p.threadId))
             return false;
@@ -282,7 +304,16 @@ export class HubService {
         if (!patched)
             return false;
         this.pushUpdate(p.threadId, patched);
+        this.refreshPreview(p.threadId);
         return true;
+    }
+    /** 列表悬停提示里的“最后一句话”：撤回的内容不能还留在那里，改成最后一条没撤回的消息 */
+    refreshPreview(threadId) {
+        const last = ThreadStore.messages(threadId)
+            .reverse()
+            .find((m) => m.role !== 'system' && !m.withdrawn);
+        const preview = last ? makePreview(last.text) || (last.images?.length ? '[图片]' : '') : '';
+        this.pushThread(ThreadStore.update(threadId, { preview }));
     }
     /** 会话超时：普通情况记为“自动待机”（同一条气泡累加次数），熔断则结束线程 */
     recordTimeout(p) {
@@ -331,8 +362,11 @@ export class HubService {
     }
     removeThread(threadId) {
         const ok = ThreadStore.remove(threadId);
-        if (ok)
+        if (ok) {
+            this.served.delete(threadId);
+            PendingInstructionStore.dropForThread(threadId); // 它没取走的指令不能留着，以后会被别的对话的 AI 当成自己的活
             this.emit('hub:thread_removed', { id: threadId });
+        }
         return ok;
     }
 }

@@ -2,6 +2,7 @@
 import { store } from '../core/state.js';
 import { bus } from '../core/bus.js';
 import { reportElapsed } from '../core/turn.js';
+import { isHiddenMessage } from '../core/message-visibility.js';
 import { h, fmtDay, dayKey } from '../core/utils.js';
 import { createMessageEl } from './message-bubble.js';
 import { mountChatTail } from './chat-tail.js';
@@ -84,10 +85,12 @@ export function mountMessageList(root) {
     inner.replaceChildren();
     els.clear();
     lastTs = 0;
-    list.forEach((m, i) => append(m, reportElapsed(list, i)));
+    list.forEach((m, i) => {
+      if (!isHiddenMessage(m)) append(m, reportElapsed(list, i)); // 下标按完整列表算：被隐藏的消息不影响“用时”
+    });
     const last = list[list.length - 1];
     // 最后一条是 AI 汇报（正在等你读）：从它的开头显示；否则直接到底部
-    if (last.role === 'ai') reveal(els.get(last.id), false);
+    if (last.role === 'ai' && els.has(last.id)) reveal(els.get(last.id), false);
     else scrollToBottom(false);
   }
 
@@ -96,6 +99,7 @@ export function mountMessageList(root) {
 
   bus.on('message:new', ({ threadId, message }) => {
     if (threadId !== store.get('activeId')) return;
+    if (isHiddenMessage(message)) return;
     if (inner.querySelector('.ml-empty')) return renderAll();
     const stick = nearBottom() || message.role === 'user';
     append(message, elapsedOf(threadId, message));
@@ -110,6 +114,12 @@ export function mountMessageList(root) {
     if (threadId !== store.get('activeId')) return;
     const old = els.get(message.id);
     if (!old) return;
+    if (isHiddenMessage(message)) {
+      // 刚被撤回：气泡直接消失
+      old.remove();
+      els.delete(message.id);
+      return;
+    }
     const stick = nearBottom();
     const next = createMessageEl(message, { elapsedMs: elapsedOf(threadId, message) });
     old.replaceWith(next);

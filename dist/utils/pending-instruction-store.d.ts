@@ -42,15 +42,17 @@ export declare const PendingInstructionStore: {
      */
     history(): ConsumedInstruction[];
     /**
-     * agent 调用：原子地拿走全部 pending 指令，
-     * 标记到 history，之后从 pending 中清空
-     */
-    consumeAll(): PendingInstruction[];
-    /**
      * 钩子调用：只取走属于指定对话的 pending 指令，其余原样留在队列里。
      * 不带 threadId 的指令不会被取走（交给 check_pending_instructions / 下次汇报）。
      */
     consumeForThreads(threadIds: readonly string[]): PendingInstruction[];
+    /**
+     * AI 主动取（check_pending_instructions / 新汇报）：取走属于这些对话的指令，外加没有归属的指令（谁来取都行）。
+     * 别的对话的指令原样留着——它们是对另一个 AI 说的，让这个 AI 取走就串线了。
+     */
+    consumeFor(threadIds: readonly string[]): PendingInstruction[];
+    /** 对话被删掉了：它还在排队的指令一起丢掉，免得以后被别的对话的 AI 取走。返回丢掉几条 */
+    dropForThread(threadId: string): number;
     /** 是否有属于指定对话的 pending 指令（只读，不消费；钩子用来快速判断要不要往下走） */
     hasPendingForThreads(threadIds: readonly string[]): boolean;
     /**

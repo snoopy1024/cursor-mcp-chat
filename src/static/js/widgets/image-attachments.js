@@ -86,6 +86,15 @@ export function createAttachments(previewRoot, onChange) {
       onChange();
       return true;
     },
+    /** 已经读好的图片（撤回回来的）直接放进来：[{ name, data, type, size }]；调用方先保证放得下 */
+    addData(list) {
+      for (const it of list) {
+        if (items.length >= MAX_IMAGES) break;
+        items.push({ id: crypto.randomUUID(), name: it.name, data: it.data, type: it.type, size: it.size });
+      }
+      render();
+      onChange();
+    },
     list: () => items.map(({ name, data, type, size }) => ({ name, data, type, size })),
     count: () => items.length,
     clear() {

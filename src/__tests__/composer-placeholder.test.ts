@@ -9,8 +9,8 @@ describe('输入框 placeholder', () => {
     expect(composerPlaceholder(waiting)).toBe('继续回复Cursor');
   });
 
-  test('AI 工作中：可先写下补充内容', () => {
-    expect(composerPlaceholder({ status: 'working', deadlineAt: now + 60_000 })).toBe('AI 正在工作，可先写下要补充的内容…');
+  test('AI 工作中：可先写下需求排队，执行完后自动发送', () => {
+    expect(composerPlaceholder({ status: 'working', deadlineAt: now + 60_000 })).toBe('Cursor 执行中，可先写下需求排队，执行完后自动发送');
   });
 
   test('AI 已停止 / 已结束：提示去 Cursor 发消息重新触发', () => {

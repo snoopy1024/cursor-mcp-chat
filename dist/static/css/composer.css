@@ -54,6 +54,12 @@
   background: var(--btn-bg); color: var(--btn-fg);
   transition: opacity 0.15s;
 }
+.cp-send-txt { display: none; }
+/* AI 工作中：圆形箭头变成带字的药丸「排队」，让人知道输入会先排队，AI 汇报后自动发出 */
+.cp-box.is-queue .cp-send { width: auto; padding: 0 16px; border-radius: 999px; font-size: 14px; font-weight: 500; }
+.cp-box.is-queue .cp-send svg { display: none; }
+.cp-box.is-queue .cp-send .cp-send-txt { display: inline; }
+.cp-box.is-queue .cp-send.is-loading .cp-send-txt { display: none; }
 .cp-send:hover:not(:disabled) { opacity: 0.85; }
 .cp-send:disabled { background: var(--active); color: var(--text-faint); cursor: not-allowed; }
 .cp-send.is-loading svg { display: none; }

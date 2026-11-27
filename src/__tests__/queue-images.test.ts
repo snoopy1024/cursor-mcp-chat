@@ -192,7 +192,8 @@ describe('接口：上传 / 排队带图 / 撤回带回图', () => {
     const refs = await upload(t, 1);
     await post(`/api/threads/${t}/queue`, { text: '看图', images: refs });
 
-    const snapshot = await webServer.createFeedbackSession('汇报', 300);
+    // 同一个对话（同一个 title）的下一次汇报才会带走它
+    const snapshot = await webServer.createFeedbackSession('汇报', 300, { title: 't' });
 
     expect(snapshot.status).toBe('completed');
     expect(snapshot.feedback[0]?.text).toContain('看图');

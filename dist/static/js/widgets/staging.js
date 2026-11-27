@@ -1,6 +1,6 @@
-// 待发送区：输入框上方的一排卡片。
-// 写好但还没发出去的指令（文字 + 图片）放在这里：点文字可以改，缩略图点开看大图、点 × 删掉，
-// ✕ 删整张卡片，最右边的 ↑ 才真正发出。
+// 排队区：输入框上方的一排卡片。
+// AI 工作期间写好的指令（文字 + 图片）先在这里排队：AI 下次汇报时会自动合并成一条回复发出（见 auto-send.js）；
+// 点文字就能改（没有文字的卡片点“添加文字…”），缩略图点开看大图、点 × 删掉，✕ 删整张卡片，最右边的 ↑ 是「立即发给 AI」，不等汇报。
 import { store, activeThread } from '../core/state.js';
 import { staged } from '../core/staged.js';
 import { joinPaths, splitPaths } from '../core/path-refs.js';
@@ -10,25 +10,37 @@ import { renderPathChips } from './path-chip.js';
 
 const SEND_TITLE = {
   reply: '作为回复发给 AI',
-  queue: '发出去：AI 调用下一个工具时就会收到',
+  queue: '立即发送：Cursor 调用下一个工具时就会收到（不点的话，执行完后自动发送）',
   offline: '对话已停止：请回到 Cursor 发一条消息，AI 重新汇报后再发',
   none: '当前对话不能发送',
 };
 
+// 标题后面的括号：什么时候会自动发出。AI 在等你回复时留在这里的卡片是没发出去放回来的，不会再自动发，所以不加括号
+const AUTO_NOTE = { queue: '（Cursor 执行完后自动发送）', offline: '（对话恢复后自动发送）' };
+const headText = (count, mode) => `排队 · ${count} 条${AUTO_NOTE[mode] || ''}`;
+
 /**
  * @param root     挂载容器
- * @param opts.onSend(item)  点 ↑ 时调用（发送逻辑在输入框里）
+ * @param opts.onSend(item)  点 ↑（立即发出）时调用（发送逻辑在输入框里）
  * @param opts.getMode()     当前发送方式：'reply' | 'queue' | 'offline' | 'none'
  * @param opts.isBusy(id)    这张卡片是否正在发送中
- * @returns { render }       输入框状态变化后，让待发送区跟着刷新
+ * @returns { render, isEditing }  render：输入框状态变化后，让排队区跟着刷新；isEditing(id)：这张卡片正在编辑（自动发送要绕开它）
  */
 export function mountStaging(root, { onSend, getMode, isBusy }) {
   let editingId = null;
   let editingDraft = null; // 编辑中删图会重绘卡片，先把打到一半的字记下来
+  let live = null; // 现在画在页面上的编辑框：{ id, ta }
 
   // force=false 是“被动刷新”（比如对话状态更新）：正在编辑时不打断，免得丢掉打到一半的字
   function render(force = false) {
     if (editingId && !force) return;
+    // 强制重绘会把编辑框重建一遍（别的标签页改了排队区、编辑中删了一张图…）：
+    // 打到一半的字、光标、焦点都带到新的编辑框里。焦点不在编辑框上就不抢（用户可能已经去输入框里打字了）
+    const same = !!live && live.id === editingId && live.ta.isConnected;
+    const carry = same ? { focus: document.activeElement === live.ta, from: live.ta.selectionStart, to: live.ta.selectionEnd } : null;
+    if (same) editingDraft = live.ta.value;
+    live = null;
+
     const t = activeThread();
     const items = t ? staged.list(t.id) : [];
     if (editingId && !items.some((it) => it.id === editingId)) editingId = null;
@@ -38,8 +50,8 @@ export function mountStaging(root, { onSend, getMode, isBusy }) {
 
     const mode = getMode();
     root.replaceChildren(
-      h('div', { class: 'stg-head', text: `待发送 · ${items.length}` }),
-      ...items.map((item) => (item.id === editingId ? editor(t.id, item) : card(t.id, item, mode))),
+      h('div', { class: 'stg-head', text: headText(items.length, mode) }),
+      ...items.map((item) => (item.id === editingId ? editor(t.id, item, carry) : card(t.id, item, mode))),
     );
   }
 
@@ -104,27 +116,27 @@ export function mountStaging(root, { onSend, getMode, isBusy }) {
       disabled: busy || mode === 'none' || mode === 'offline',
       onClick: () => onSend(item),
     });
-    const text = parts.body
-      ? h('div', { class: 'stg-text', title: '点击修改', text: parts.body, onClick: () => startEdit(item.id) })
-      : null;
+    // 点文字就是修改。只有图片 / 路径的卡片没有文字可点，放一行淡淡的“添加文字…”当入口
+    const text = h('div', {
+      class: `stg-text${parts.body ? '' : ' is-empty'}`,
+      title: parts.body ? '点击修改' : '点击添加文字',
+      text: parts.body || '添加文字…',
+      onClick: () => startEdit(item.id),
+    });
     return h(
       'div',
       { class: `stg-card${busy ? ' is-busy' : ''}` },
       h('div', { class: 'stg-main' }, thumbs(threadId, item), pathChips(threadId, item, parts), text),
-      h(
-        'div',
-        { class: 'stg-actions' },
-        iconBtn('✎', '修改文字', () => startEdit(item.id)),
-        iconBtn('✕', '删除这张卡片', () => staged.remove(threadId, item.id), 'danger'),
-        send,
-      ),
+      h('div', { class: 'stg-actions' }, iconBtn('✕', '删除这张卡片', () => staged.remove(threadId, item.id), 'danger'), send),
     );
   }
 
-  function editor(threadId, item) {
+  // carry：这是一次重建（不是刚点开编辑）。上一个编辑框有焦点才抢回焦点，光标留在原来的位置
+  function editor(threadId, item, carry = null) {
     const ta = h('textarea', { class: 'stg-edit', rows: '1', spellcheck: 'false', placeholder: '写点文字（可以留空，只发图片或路径）' });
     const parts = splitPaths(item.text); // 编辑的只是正文，路径段原样保留
     ta.value = editingDraft ?? parts.body;
+    live = { id: item.id, ta };
 
     const autosize = () => {
       ta.style.height = 'auto';
@@ -150,8 +162,10 @@ export function mountStaging(root, { onSend, getMode, isBusy }) {
     });
     requestAnimationFrame(() => {
       autosize();
+      if (carry && !carry.focus) return;
       ta.focus();
-      ta.setSelectionRange(ta.value.length, ta.value.length);
+      const end = ta.value.length;
+      ta.setSelectionRange(carry ? Math.min(carry.from, end) : end, carry ? Math.min(carry.to, end) : end);
     });
 
     return h(
@@ -180,5 +194,5 @@ export function mountStaging(root, { onSend, getMode, isBusy }) {
   });
 
   render(true);
-  return { render: () => render() };
+  return { render: () => render(), isEditing: (id) => editingId === id };
 }

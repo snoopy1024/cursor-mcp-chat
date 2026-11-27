@@ -1,8 +1,8 @@
 // 输入框：Enter 发送 / Shift+Enter 换行、粘贴拖拽图片、草稿；
 // 排版像 ChatGPT：文字在上，下面一行工具栏（左 +，右 发送）；
 // AI 在等你 -> 直接回复（placeholder「继续回复Cursor」；倒计时和「结束对话」按钮在聊天页右上角，见 end-chat.js）；
-// AI 工作中 -> Enter 先放进上方的“待发送区”，点卡片的 ↑（或 ⌘/Ctrl+Enter）才发出，
-//              发出的指令 AI 调用下一个工具时就会收到
+// AI 工作中 -> 发送按钮变成「排队」：Enter 放进上方的“排队区”，AI 下次汇报时自动作为回复发出（见 auto-send.js）；
+//              想让 AI 马上收到，点卡片的 ↑（⌘/Ctrl+Enter 也行）：AI 调用下一个工具时就会收到
 // Cursor 那边已经没人在收（对话结束 / 被中止 / 被关闭）-> 发送按钮置灰，提示回 Cursor 发消息；
 //              AI 重新来等时自动恢复
 // 直接发出的消息会先在聊天里显示“发送中”气泡，服务端确认后变成正式消息，失败则标红并可重试（见 core/outbox.js）
@@ -19,6 +19,7 @@ import { h } from '../core/utils.js';
 import { MAX_MESSAGE_CHARS, baseName, fromFileUri, joinPaths, parsePathText, splitPaths } from '../core/path-refs.js';
 import { createAttachments } from './image-attachments.js';
 import { createPathAttachments } from './path-attachments.js';
+import { mountAutoSend } from './auto-send.js';
 import { mountStaging } from './staging.js';
 import { openMenu } from './thread-menu.js';
 import { toast } from './toast.js';
@@ -42,7 +43,8 @@ export function mountComposer(root, ctx) {
     icon('plus', 20)
   );
   const hint = h('div', { class: 'cp-hint' });
-  const sendBtn = h('button', { class: 'cp-send', type: 'button' }, icon('arrowUp', 18));
+  // AI 工作中按钮变成带字的「排队」（图标隐藏），让人知道这个功能；其余时候只有一个向上的箭头
+  const sendBtn = h('button', { class: 'cp-send', type: 'button' }, icon('arrowUp', 18), h('span', { class: 'cp-send-txt', text: '排队' }));
   // 文字在上，下面一行工具栏：左边 +，右边发送（像 ChatGPT）
   const boxEl = h('div', { class: 'cp-box' }, pathsRoot, previews, ta, h('div', { class: 'cp-bar' }, attachBtn, sendBtn));
 
@@ -54,9 +56,10 @@ export function mountComposer(root, ctx) {
   let busy = false; // 有一条回复正在发给服务端（等确认）
   let uploading = false; // 正在把图片传到服务器（加入待发送区时）
   let ackTimer = 0;
-  // 正在等服务端确认的回复：{ outboxId }（直接发的）或 { staged: true, threadId, id }（待发送卡片）
+  // 正在等服务端确认的回复：{ outboxId, restore? }（直接发的 / 排队区自动发出的，后者发不出去要放回卡片）
+  // 或 { staged: true, threadId, id }（点了排队区卡片的 ↑，以回复方式发出）
   let inflight = null;
-  const queueingIds = new Set(); // 正在排队发出（等服务端返回）的待发送卡片
+  const queueingIds = new Set(); // 正在实时发出（等服务端返回）的排队卡片
   const lastSent = {}; // threadId -> 上一条发送的文字，用 ↑ 召回
 
   const attachments = createAttachments(previews, () => sync());
@@ -65,6 +68,12 @@ export function mountComposer(root, ctx) {
     onSend: (item) => deliverStaged(item),
     getMode: () => mode(),
     isBusy: (id) => (inflight?.staged && inflight.id === id) || queueingIds.has(id),
+  });
+  // AI 汇报时，排队区的卡片自动合并成一条回复发出；正在编辑 / 正被 ↑ 发出的卡片它不碰，免得按旧文字发走、或者同一张卡片发两遍
+  const autoSend = mountAutoSend({
+    isBusy: () => busy,
+    isLocked: (id) => stagingUi.isEditing(id) || queueingIds.has(id) || (inflight?.staged && inflight.id === id),
+    deliver: (p) => deliverAuto(p),
   });
 
   // none 没选对话 / offline Cursor 那边没人在收 / reply AI 在等你 / queue AI 在工作，先排队
@@ -93,7 +102,7 @@ export function mountComposer(root, ctx) {
           : busy
             ? '发送中…'
             : m === 'queue'
-              ? '加入待发送'
+              ? '排队：Cursor 执行完后自动发送'
               : '发送';
     sendBtn.title = sendLabel;
     sendBtn.setAttribute('aria-label', sendLabel);
@@ -105,7 +114,7 @@ export function mountComposer(root, ctx) {
       m === 'reply'
         ? `Enter 发送 · Shift+Enter 换行 · ${imgHint}`
         : m === 'queue'
-          ? `Enter 加入待发送 · ⌘/Ctrl+Enter 直接发出 · ${imgHint}`
+          ? `Enter 排队，Cursor 执行完后自动发送 · ${imgHint}`
           : '';
     stagingUi.render();
   }
@@ -158,18 +167,28 @@ export function mountComposer(root, ctx) {
     deliver(job);
   }
 
+  // 发不出去：排队区自动发出的（带 restore）不丢，卡片放回排队区；直接发出的气泡标红，可重试。
+  // unsure：不确定有没有送到（等确认超时 / 发的时候断线了）。这时不能放回卡片——万一其实已经送到，下次汇报会再发一遍；
+  // 留一个标红的气泡，重连后消息如果其实已经在聊天里，气泡会自己消失（见 core/outbox.js 的 reconcile），没送到再点“重试”
+  function failJob(job, msg, { unsure = false } = {}) {
+    if (!job.restore || unsure) return outbox.fail(job.id, job.restore ? `${msg}，可能已经送到了，没看到再点重试` : msg);
+    outbox.remove(job.id);
+    job.restore();
+    toast(`排队的指令没发出去，已放回排队区：${msg}`, 'error', 5200);
+  }
+
   async function deliver(job) {
     const t = store.get('threads').find((x) => x.id === job.threadId);
-    if (!t) return outbox.fail(job.id, '对话已不存在');
+    if (!t) return failJob(job, '对话已不存在');
     // 重试时对话可能已经停了：别再发给没人收的对话
-    if (modeOf(t) === 'offline') return outbox.fail(job.id, OFFLINE_FAIL);
+    if (modeOf(t) === 'offline') return failJob(job, OFFLINE_FAIL);
     outbox.sending(job.id);
 
     // AI 在等你：走 websocket，等服务端确认
     if (modeOf(t) === 'reply') {
-      if (busy) return outbox.fail(job.id, '上一条还在发送，请稍后重试');
+      if (busy) return failJob(job, '上一条还在发送，请稍后重试');
       busy = true;
-      inflight = { outboxId: job.id };
+      inflight = { outboxId: job.id, restore: job.restore };
       sync();
       const sent = ctx.sendReply({ threadId: t.id, sessionId: t.waitingSessionId, text: job.text, images: job.images, end: job.end });
       if (!sent) return onReplyError(NO_CONNECTION);
@@ -183,8 +202,17 @@ export function mountComposer(root, ctx) {
       await api.queue(job.threadId, job.text, job.refs ?? []);
       outbox.remove(job.id);
     } catch (e) {
-      outbox.fail(job.id, e.message || '发送失败');
+      failJob(job, e.message || '发送失败', { unsure: !e.status }); // 没有 status = 网络层出错，请求可能已经到了服务端
     }
+  }
+
+  // 排队区自动发出（见 auto-send.js）：和直接回复一样先在聊天里放“发送中”气泡；
+  // 确定没发出去时 restore 把卡片放回排队区，不确定时留一个可重试的气泡（见 failJob）
+  function deliverAuto({ threadId, text, images, restore }) {
+    const job = { threadId, text, images, end: false, restore };
+    const item = outbox.add(threadId, { text, images: images.map(({ name, data }) => ({ name, url: data })), retry: () => deliver(job) });
+    job.id = item.id;
+    deliver(job);
   }
 
   // 把输入框里的图片传到服务器，返回文件引用；失败返回 null。没有图片直接返回 []
@@ -233,7 +261,40 @@ export function mountComposer(root, ctx) {
       localStorage.removeItem(DRAFT_PREFIX + threadId);
       pathRefs.clear(threadId);
     }
+    // 图片还在上传的时候 AI 汇报了：这张卡片进来时已经没有“刚变成等你回复”的那一刻了，现在就发出去
+    autoSend.dueNow(threadId);
   }
+
+  // 撤回回来的指令（见 message-bubble.js）：文字、图片、路径回到输入框，改完直接发。
+  // 输入框里已经有字：撤回的放前面，原来的接在后面，谁也不丢。
+  // 放不回输入框（已经切到别的对话 / 读图失败 / 图片加起来超过上限）就退而放进排队区，内容绝不丢
+  async function restoreToInput({ threadId, text, images }) {
+    const toTray = (why) => {
+      staged.add(threadId, { text, images });
+      toast(`${why}，撤回的内容放进了排队区`, 'info', 4200);
+    };
+    const away = () => store.get('activeId') !== threadId;
+    if (away()) return toTray('已经切到别的对话');
+    if (attachments.count() + images.length > MAX_IMAGES) return toTray(`图片加起来超过 ${MAX_IMAGES} 张`);
+    let data;
+    try {
+      data = await Promise.all(images.map(urlToImageData));
+    } catch (e) {
+      return toTray(e.message || '图片读取失败');
+    }
+    if (away() || attachments.count() + data.length > MAX_IMAGES) return toTray(away() ? '已经切到别的对话' : `图片加起来超过 ${MAX_IMAGES} 张`);
+
+    const { body, refs } = splitPaths(text);
+    ta.value = [body, ta.value.trim()].filter(Boolean).join('\n\n');
+    attachments.addData(data);
+    pathRefs.addRefs(threadId, refs);
+    saveDraft();
+    autosize();
+    sync();
+    ta.focus();
+    ta.setSelectionRange(ta.value.length, ta.value.length);
+  }
+  bus.on('composer:restore', restoreToInput);
 
   // 点待发送卡片的 ↑：真正发出去
   async function deliverStaged(item) {
@@ -269,40 +330,45 @@ export function mountComposer(root, ctx) {
     }
   }
 
-  // 回复有结果了（确认 / 失败 / 超时）：收尾 + 更新对应的气泡或待发送卡片
-  function finishReply(error) {
+  // 回复有结果了（确认 / 失败 / 超时）：收尾 + 更新对应的气泡或待发送卡片。unsure：不确定有没有送到（见 failJob）
+  function finishReply(error, unsure = false) {
     clearTimeout(ackTimer);
     busy = false;
     const cur = inflight;
     inflight = null;
     if (cur?.outboxId) {
-      if (error) outbox.fail(cur.outboxId, error);
-      else outbox.remove(cur.outboxId);
+      if (!error) outbox.remove(cur.outboxId);
+      else failJob({ id: cur.outboxId, restore: cur.restore }, error, { unsure });
     } else if (cur?.staged && !error) {
       staged.remove(cur.threadId, cur.id);
     }
     sync();
+    queueMicrotask(autoSend.flush); // 上一条发完了：排队等着自动发出的对话可以接着发
     return cur;
   }
 
-  function onReplyError(msg) {
-    const cur = finishReply(msg || '发送失败');
-    if (!cur?.outboxId) toast(msg || '发送失败', 'error'); // 气泡上已经写了原因的，就不再弹提示
+  function onReplyError(msg, unsure = false) {
+    const cur = finishReply(msg || '发送失败', unsure);
+    if (cur?.outboxId) return; // 气泡上已经写了原因的，就不再弹提示
+    // 点 ↑ 发的卡片没有气泡：不确定有没有送到时，提醒先看聊天里有没有，别直接重发
+    const note = cur?.staged && unsure ? '（可能已经送到了，聊天里没看到再点 ↑ 重试）' : '';
+    toast(`${msg || '发送失败'}${note}`, 'error');
   }
 
-  // 发出后迟迟没有确认：不能让用户一直看着“发送中”
+  // 发出后迟迟没有确认：不能让用户一直看着“发送中”（这时消息可能已经送到，只是确认没回来）
   function armAckTimer() {
     clearTimeout(ackTimer);
-    ackTimer = setTimeout(() => onReplyError('服务器没有响应，请重试'), ACK_TIMEOUT_MS);
+    ackTimer = setTimeout(() => onReplyError('服务器没有响应，请重试', true), ACK_TIMEOUT_MS);
   }
 
   bus.on('reply:ack', () => {
     const cur = finishReply();
-    if (!cur?.staged) ta.focus();
+    if (!cur?.staged && !cur?.restore) ta.focus(); // 排队区自动发出的不抢焦点，用户可能正在别处操作
   });
-  bus.on('reply:error', onReplyError);
+  bus.on('reply:error', (msg) => onReplyError(msg)); // 服务端明确拒绝：确定没送到
+  bus.on('reply:lost', (msg) => onReplyError(msg, true)); // 连接断了：发出去的那条不知道有没有到
 
-  // 按钮/Enter：AI 在等你 -> 直接回复；AI 工作中 -> 先放进待发送区
+  // 按钮/Enter：AI 在等你 -> 直接回复；AI 工作中 -> 排队（放进排队区，AI 汇报后自动发出）
   const submit = () => (mode() === 'queue' ? stage() : send());
   sendBtn.addEventListener('click', submit);
 
@@ -322,7 +388,7 @@ export function mountComposer(root, ctx) {
   ta.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
       e.preventDefault();
-      if (e.metaKey || e.ctrlKey) send(); // ⌘/Ctrl+Enter：不经待发送区，直接发出
+      if (e.metaKey || e.ctrlKey) send(); // ⌘/Ctrl+Enter：不经排队区，直接发出（提示文案里不再宣传，快捷键保留）
       else submit();
     } else if (e.key === 'ArrowUp' && !ta.value) {
       const prev = lastSent[store.get('activeId')];

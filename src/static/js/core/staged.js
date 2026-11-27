@@ -1,6 +1,6 @@
-// 待发送区的数据：写好但还没发出去的指令（文字 + 最多 6 张图）。
-// 按对话保存在浏览器本地（localStorage），刷新页面、误关窗口都不会丢。
-// 图片不存 base64：加入待发送区时已经传到服务器，这里只存引用（file/url）。
+// 排队区的数据：写好但还没发出去的指令（文字 + 最多 6 张图）。AI 下次汇报时会自动作为回复发出（见 widgets/auto-send.js）。
+// 按对话保存在浏览器本地（localStorage），刷新页面、误关窗口都不会丢；多个标签页之间通过 storage 事件保持一致。
+// 图片不存 base64：加入排队区时已经传到服务器，这里只存引用（file/url）。
 import { createStore } from './store.js';
 import { MAX_IMAGES } from './limits.js';
 
@@ -72,7 +72,27 @@ export const staged = {
     commit(threadId, this.list(threadId).filter((it) => it.id !== id));
   },
 
-  /** 对话已经被删掉了：它的待发送卡片也一起清掉（只在拿到对话列表之后调用） */
+  /** 一次删掉几张卡片（自动发出时把合并进回复的卡片一起拿走） */
+  removeMany(threadId, ids) {
+    const gone = new Set(ids);
+    commit(threadId, this.list(threadId).filter((it) => !gone.has(it.id)));
+  },
+
+  /** 没发出去：把拿走的卡片原样（含原来的 id）放回队首，已经在里面的不重复放 */
+  restore(threadId, items) {
+    const now = this.list(threadId);
+    const have = new Set(now.map((it) => it.id));
+    const back = items.filter((it) => !have.has(it.id)).map(normalize);
+    if (back.length) commit(threadId, [...back, ...now].slice(-MAX_PER_THREAD));
+  },
+
+  /** 从 localStorage 重新读一遍：别的标签页可能刚刚改过 / 拿走了卡片。内容没变就不通知（免得排队区白白重画、打断正在编辑的卡片） */
+  reload() {
+    const next = load();
+    if (JSON.stringify(next) !== JSON.stringify(state.get('byThread'))) state.set({ byThread: next });
+  },
+
+  /** 对话已经被删掉了：它的排队卡片也一起清掉（只在拿到对话列表之后调用） */
   prune(validThreadIds) {
     const valid = new Set(validThreadIds);
     const byThread = state.get('byThread');
@@ -80,3 +100,8 @@ export const staged = {
     stale.forEach((id) => commit(id, []));
   },
 };
+
+// 别的标签页改了排队区（加卡片 / 自动发出拿走了卡片）：这一页跟着更新，免得之后把已经发出去的卡片再发一次
+window.addEventListener('storage', (e) => {
+  if (e.key === KEY || e.key === null) staged.reload();
+});

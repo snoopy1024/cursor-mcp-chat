@@ -81,9 +81,21 @@ export declare class WebServer {
     private handleSessionTimeout;
     /** 用户有了任何操作（回复/排队）：重置熔断计时。带 threadId 只算这个对话，不带的算所有对话 */
     private markHumanActivity;
-    /** AI 通过 check_pending_instructions 取走指令后调用：把聊天页里的排队气泡标记为已送达 */
-    onInstructionsConsumed(items: PendingInstruction[]): void;
+    /** 取走的指令已经交到 AI 手里：把聊天页里的排队气泡标记为已送达 */
+    private onInstructionsConsumed;
     /** 会话已结束时收到聊天页的回复：存为排队指令（图片先存进对话目录，随指令一起排队） */
+    /**
+     * AI 调 check_pending_instructions：取走属于它这个对话的排队指令（FIFO）。
+     * title 是它汇报时用的标题；没传就按本进程汇报过的对话。别的对话的指令留着，不替别人取。
+     */
+    takePendingInstructions(title?: string): PendingInstruction[];
+    /**
+     * 排队指令来得太晚：页面发出它的时候对话还在“执行中”，到服务端时 AI 已经汇报、正卡在 wait_feedback 里等了
+     * （点 ↑ 的同时 AI 汇报了，或者图片还在上传的时候 AI 汇报了）。
+     * 留在队列里它就拿不到了——AI 在等回复、不会调用工具，没有哪条取指令的通道会来——所以直接当作这次会话的回复送过去。
+     * AI 已经不在等了（心跳过期）就不这么做：送过去没人收，留在队列里，等它回来由钩子 / 下次汇报取走。
+     */
+    private deliverQueuedToWaiting;
     private queueAsPending;
     /** AI 新开会话（汇报或续等）时，如果用户已排队了指令，直接作为结果送达 */
     private completeSessionWithQueued;

@@ -15,7 +15,9 @@ function toImageData(raw) {
     const size = typeof r.size === 'number' && r.size > 0 ? r.size : Math.floor(r.data.length * 0.75);
     return { name: r.name, data: r.data, type: r.type, size };
 }
-export function registerThreadRoutes(app, hub, onHumanActivity, processImages) {
+export function registerThreadRoutes(app, hub, onHumanActivity, processImages, 
+/** 排队指令存好之后：对话其实已经在等回复了就直接送过去（见 WebServer.deliverQueuedToWaiting） */
+onQueued = () => undefined) {
     app.get('/api/threads', (_req, res) => {
         res.json({ success: true, threads: hub.list() });
     });
@@ -117,6 +119,12 @@ export function registerThreadRoutes(app, hub, onHumanActivity, processImages) {
         try {
             const inst = hub.queueInstruction({ threadId: id, text, images });
             onHumanActivity(id);
+            try {
+                onQueued(id);
+            }
+            catch (e) {
+                logger.warn(`排队指令直送等待中的会话失败（指令已在队列里，不会丢）: ${e.message}`); // 指令已存好，别因此报失败
+            }
             res.json({ success: true, id: inst.id });
         }
         catch (e) {
@@ -124,7 +132,7 @@ export function registerThreadRoutes(app, hub, onHumanActivity, processImages) {
             res.status(500).json({ success: false, error: e.message });
         }
     });
-    // 撤回一条还没被 AI 取走的指令：成功后把原文还给页面，放回“待发送区”重新编辑
+    // 撤回一条还没被 AI 取走的指令：成功后把原文还给页面，回到输入框重新编辑（聊天里这条气泡随即消失）
     app.delete('/api/threads/:id/queue/:pendingId', (req, res) => {
         const { id, pendingId } = req.params;
         if (!ThreadStore.get(id)) {
@@ -147,7 +155,7 @@ export function registerThreadRoutes(app, hub, onHumanActivity, processImages) {
         }
         hub.recordWithdrawn({ threadId: id, pendingId });
         onHumanActivity(id);
-        // 图片文件还在对话目录里：连同文字一起还给页面，放回待发送区后可以直接重新发
+        // 图片文件还在对话目录里：连同文字一起还给页面，回到输入框后可以直接重新发
         const images = publicMessage(id, msg)['images'] ?? [];
         res.json({ success: true, text: msg.text, images });
     });

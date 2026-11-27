@@ -25,7 +25,7 @@ function waitingMessage(sessionId, prefix) {
 function queuedMessage(prefix) {
     return [
         '【用户在你工作期间留了新指令，还没取走】',
-        `请先调用 ${toolName(prefix, 'check_pending_instructions')} 取走并处理这些指令；处理完照常调用 ${toolName(prefix, 'collect_feedback')} 汇报。`
+        `请先调用 ${toolName(prefix, 'check_pending_instructions')}（title 和汇报时保持一致）取走并处理这些指令；处理完照常调用 ${toolName(prefix, 'collect_feedback')} 汇报。`
     ].join('\n');
 }
 function replyMessage(threadId, reply, imagePath, prefix) {

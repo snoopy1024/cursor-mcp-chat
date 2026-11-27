@@ -35,6 +35,7 @@
   display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden;
   cursor: text; padding: 3px 0;
 }
+.stg-text.is-empty { color: var(--text-faint); }
 .stg-edit {
   width: 100%; min-width: 0; resize: none; border: none; outline: none; background: transparent;
   color: var(--text); font: inherit; font-size: 14px; line-height: 1.5; max-height: 200px; padding: 3px 0;

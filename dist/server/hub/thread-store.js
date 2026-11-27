@@ -257,7 +257,7 @@ export function publicMessage(threadId, m) {
             name: img.name,
             type: img.type,
             size: img.size,
-            file: img.file, // 撤回后放回待发送区、重新发出时用它引用同一个文件
+            file: img.file, // 撤回后回到输入框 / 排队区、重新发出时用它引用同一个文件
             url: `/api/threads/${threadId}/files/${img.file}`,
         })),
     };

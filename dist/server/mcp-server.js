@@ -10,7 +10,6 @@ import { randomUUID } from 'crypto';
 import { APP_NAME, MCPError } from '../types/index.js';
 import { logger } from '../utils/logger.js';
 import { WebServer } from './web-server.js';
-import { PendingInstructionStore } from '../utils/pending-instruction-store.js';
 import { buildPendingToolContent } from '../utils/pending-images.js';
 import { ConversationClaims, claimKey } from '../utils/conversation-claims.js';
 import { safeWaitSeconds, startProgressKeepalive } from '../utils/progress-keepalive.js';
@@ -229,15 +228,21 @@ export class MCPServer {
         // agent 工作流：
         //   每次 collect_feedback 之前先调这个，
         //   返回非空 → 先把这些指令做掉再调本工具直到空 → 再 collect_feedback
+        // 只取调用方这个对话的指令：传 title（和 collect_feedback 用的同一个）；不传就按本进程汇报过的对话。
         mcpServer.registerTool('check_pending_instructions', {
             description: 'Check if the user has inserted any out-of-band instructions during your work. ' +
                 'Call this BEFORE collect_feedback. If the returned list is non-empty, ' +
                 'address those instructions first (FIFO order), then call this tool again. ' +
-                'Only call collect_feedback when this tool returns an empty list.',
-            inputSchema: {}
-        }, async () => {
+                'Only call collect_feedback when this tool returns an empty list. ' +
+                'Pass the same `title` you use for collect_feedback so you only receive instructions meant for this conversation.',
+            inputSchema: {
+                title: z.string().optional().describe('和 collect_feedback 完全相同的对话标题：只取这个对话的排队指令；多个 Cursor 对话同时开着时必须传'),
+                project: z.string().optional().describe('Alias for title')
+            }
+        }, async (args) => {
             try {
-                const taken = PendingInstructionStore.consumeAll();
+                const rawTitle = [args['title'], args['project']].find((v) => typeof v === 'string' && v.trim());
+                const taken = this.webServer.takePendingInstructions(rawTitle);
                 if (!taken.length) {
                     return {
                         content: [{ type: 'text', text: 'NO_PENDING_INSTRUCTIONS' }],
@@ -245,7 +250,6 @@ export class MCPServer {
                     };
                 }
                 logger.info(`check_pending_instructions: 取走 ${taken.length} 条`);
-                this.webServer.onInstructionsConsumed(taken);
                 return {
                     // 文字 + 排队时带的图片（真正的 image 内容块）
                     content: buildPendingToolContent(taken),

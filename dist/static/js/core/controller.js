@@ -69,7 +69,7 @@ export function createController() {
     },
     onDisconnect() {
       store.set({ connected: false });
-      bus.emit('reply:error', '连接中断，请等待重连后重试');
+      bus.emit('reply:lost', '连接中断，请等待重连后重试');
     },
     onThread: upsertThread,
     onMessage({ threadId, message }) {

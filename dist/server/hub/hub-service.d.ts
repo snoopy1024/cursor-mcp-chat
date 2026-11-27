@@ -38,6 +38,8 @@ export declare class HubService {
     private lastThreadId;
     /** 每个线程上一次推给页面的“指纹”：用来发现钩子 / 别的进程改了状态 */
     private readonly pushed;
+    /** 本进程汇报过的线程：AI 没说自己是哪个对话时，就当它是这些对话之一（见 pendingScope） */
+    private readonly served;
     constructor(emit: Emit, processKey: string, clock?: ThreadClock);
     /** 等你回复的线程附上熔断时刻和存活状态，页面据此显示剩余 mm:ss / 禁用发送 */
     view(meta: ThreadMeta): ThreadView;
@@ -99,15 +101,31 @@ export declare class HubService {
         images?: StoredImage[] | undefined;
     }): void;
     /**
-     * AI 取走了排队指令：把对应气泡标记为“已送达”。
-     * 幂等：已经标记过的气泡不会再提示，所以多个进程（或钩子 + 工具）重复通知也不会刷出重复的提示。
+     * AI 主动取排队指令（check_pending_instructions）时，属于哪些对话：
+     *   传了 title（和 collect_feedback 用的同一个）→ 就是那一个对话；
+     *   没传 → 本进程汇报过的对话。找不到就是空：宁可这次不取，也不替别的对话的 AI 取走。
      */
-    recordConsumed(items: readonly PendingInstruction[]): void;
-    /** 用户在 AI 取走之前撤回了排队指令：气泡标记为“已撤回”。返回是否成功标记 */
+    pendingScope(title?: string): string[];
+    /**
+     * AI 取走了排队指令：把对应气泡标记为“已送达”（页面上“排队中…”随之消失，和普通消息一样），对话回到“AI 执行中”。
+     * 不再往聊天里插系统提示——气泡上的“排队中…”消失就是最好的反馈。
+     * 幂等：已经标记过的气泡不会再处理，多个进程（或钩子 + 工具）重复通知也不会重复推送。
+     * 对账来晚了、对话这时已经弹出新汇报在等你回复：只标记气泡，不能把它拉回“执行中”
+     * （否则输入框会误判成“AI 在工作”，用户没法直接回复）。
+     * 同理，取走已经是很久以前的事（页面没开时钩子取走的，页面连上来才补记）：只补气泡，不动对话状态，
+     * 不能因为补记一条旧账就把一个早已停掉的对话显示成“执行中”（也不能把“执行中”的计时重新拉长）。
+     * items 来自归档时带 consumedAt；刚取走的没有（当作刚刚）。
+     */
+    recordConsumed(items: readonly (PendingInstruction & {
+        consumedAt?: number;
+    })[]): void;
+    /** 用户在 AI 取走之前撤回了排队指令：气泡标记为“已撤回”（页面据此让它直接消失，消息本身留在记录里）。返回是否成功标记 */
     recordWithdrawn(p: {
         threadId: string;
         pendingId: string;
     }): boolean;
+    /** 列表悬停提示里的“最后一句话”：撤回的内容不能还留在那里，改成最后一条没撤回的消息 */
+    private refreshPreview;
     /** 会话超时：普通情况记为“自动待机”（同一条气泡累加次数），熔断则结束线程 */
     recordTimeout(p: {
         threadId: string;

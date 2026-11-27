@@ -31,7 +31,7 @@
   --shimmer-peak: #ffffff;
   --font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, sans-serif;
   --mono: ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
-  --col-width: 1026px; /* 聊天内容列的最大宽度：表格、代码块能多显示一些内容 */
+  --col-width: 966px; /* 聊天内容列的最大宽度（汇报 Markdown、输入框、排队区共用，保持对齐）：太宽一行字太长不好读；代码块超出会横向滚动 */
 }
 
 @media (prefers-color-scheme: light) {

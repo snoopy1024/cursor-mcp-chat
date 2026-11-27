@@ -260,7 +260,7 @@ export class WebServer {
             });
         });
         // 聊天页的对话线程接口
-        registerThreadRoutes(this.app, this.hub, (threadId) => this.markHumanActivity(threadId), (images) => this.imageProcessor.processImages(images));
+        registerThreadRoutes(this.app, this.hub, (threadId) => this.markHumanActivity(threadId), (images) => this.imageProcessor.processImages(images), (threadId) => this.deliverQueuedToWaiting(threadId));
         // 文件 / 文件夹路径附件：核对路径、弹系统选择框（只允许本机调用）
         registerPathRoutes(this.app);
         // 版本信息API
@@ -549,7 +549,7 @@ export class WebServer {
             this.activityWriter.schedule();
         }
     }
-    /** AI 通过 check_pending_instructions 取走指令后调用：把聊天页里的排队气泡标记为已送达 */
+    /** 取走的指令已经交到 AI 手里：把聊天页里的排队气泡标记为已送达 */
     onInstructionsConsumed(items) {
         try {
             this.consumedWatcher.markSeen(items);
@@ -560,6 +560,34 @@ export class WebServer {
         }
     }
     /** 会话已结束时收到聊天页的回复：存为排队指令（图片先存进对话目录，随指令一起排队） */
+    /**
+     * AI 调 check_pending_instructions：取走属于它这个对话的排队指令（FIFO）。
+     * title 是它汇报时用的标题；没传就按本进程汇报过的对话。别的对话的指令留着，不替别人取。
+     */
+    takePendingInstructions(title) {
+        const taken = PendingInstructionStore.consumeFor(this.hub.pendingScope(title));
+        if (taken.length)
+            this.onInstructionsConsumed(taken);
+        return taken;
+    }
+    /**
+     * 排队指令来得太晚：页面发出它的时候对话还在“执行中”，到服务端时 AI 已经汇报、正卡在 wait_feedback 里等了
+     * （点 ↑ 的同时 AI 汇报了，或者图片还在上传的时候 AI 汇报了）。
+     * 留在队列里它就拿不到了——AI 在等回复、不会调用工具，没有哪条取指令的通道会来——所以直接当作这次会话的回复送过去。
+     * AI 已经不在等了（心跳过期）就不这么做：送过去没人收，留在队列里，等它回来由钩子 / 下次汇报取走。
+     */
+    deliverQueuedToWaiting(threadId) {
+        const thread = ThreadStore.get(threadId);
+        const sessionId = thread?.status === 'waiting' ? thread.waitingSessionId : undefined;
+        const session = sessionId ? this.sessionStorage.getSession(sessionId) : undefined;
+        if (!sessionId || !session || (session.status && session.status !== 'waiting'))
+            return;
+        if (!Liveness.isAlive(threadId))
+            return;
+        const taken = PendingInstructionStore.consumeForThreads([threadId]);
+        if (taken.length)
+            this.completeSessionWithQueued(sessionId, session, taken);
+    }
     async queueAsPending(socket, feedbackData) {
         const text = (feedbackData.text || '').trim();
         const rawImages = feedbackData.images ?? [];
@@ -658,9 +686,10 @@ export class WebServer {
             s.feedback_url = feedbackUrl;
             return s;
         };
-        // 用户在 AI 工作期间排过队的指令：无论是续等还是真汇报，都立即随这次会话送达。
+        // 用户在 AI 工作期间给这个对话排过队的指令：无论是续等还是真汇报，都立即随这次会话送达。
         // 只处理续等会漏掉一种情况——AI 刚检查完指令、还没发汇报时用户排了队，指令就会一直卡在“排队中”。
-        const taken = PendingInstructionStore.consumeAll();
+        // 只取这个对话的（和没有归属的）：别的对话的指令是对另一个 AI 说的。
+        const taken = PendingInstructionStore.consumeFor(session.threadId ? [session.threadId] : []);
         if (taken.length > 0) {
             this.completeSessionWithQueued(sessionId, session, taken);
             return snapshotNow();

@@ -18,7 +18,7 @@ alwaysApply: true
 - \`collect_feedback\` 返回 \`session_id\` 后，立刻调用 \`${serverKey}.wait_feedback({ session_id })\`，不要传 \`wait_seconds\`。
   - 返回 \`waiting\` 是正常的：马上再调用一次，直到用户回复，不要写最终回答。
   - 返回 \`timed_out\`：用 \`collect_feedback\` 开一个新会话继续（\`work_summary\` 填 "."，\`title\` 不变）。
-- 每轮开始先调用 \`${serverKey}.check_pending_instructions\`；返回非空就先处理这些指令。
+- 每轮开始先调用 \`${serverKey}.check_pending_instructions\`（\`title\` 和 \`collect_feedback\` 保持一致）；返回非空就先处理这些指令。
 - 准备结束本次请求前，必须再汇报一次并等待回复：用户有内容就继续处理并再汇报；只有用户反馈为空，或明确说结束，才可以结束。
 `;
 }

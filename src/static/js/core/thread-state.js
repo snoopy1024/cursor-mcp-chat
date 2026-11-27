@@ -58,7 +58,7 @@ export function composerPlaceholder(thread) {
     case 'reply':
       return '继续回复Cursor';
     case 'queue':
-      return 'AI 正在工作，可先写下要补充的内容…';
+      return 'Cursor 执行中，可先写下需求排队，执行完后自动发送';
     case 'offline': // 已结束 / AI 已停止：不再单独放横幅，提示直接写在输入框里
       return '网页端对话已结束，如要继续对话，请在Cursor此对话里发消息重新触发';
     default:

@@ -50,10 +50,11 @@
   font-size: 11.5px; padding: 1px 8px; border-radius: 999px;
   border: 1px solid var(--border); color: var(--text-dim);
 }
-.tag.queued { color: var(--warn); border-color: rgba(229, 165, 75, 0.45); }
-.tag.delivered { color: var(--ok); border-color: rgba(78, 201, 176, 0.45); }
-.tag.withdrawn { color: var(--text-faint); }
-.msg.user.is-withdrawn .bubble { opacity: 0.45; text-decoration: line-through; }
+/* 实时发出的指令的状态（排队中…）：不带颜色，一行小字，轻轻“呼吸”表示还在等 AI；AI 取走后整个消失 */
+.q-state { font-size: 12px; color: var(--text-faint); }
+.q-state.wait { animation: q-breathe 2.4s ease-in-out infinite; }
+@keyframes q-breathe { 50% { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) { .q-state.wait { animation: none; } }
 
 /* 点了发送、服务端还没确认的消息：发送中（转圈） / 发送失败（红色 + 原因 + 重试） */
 .msg.pending.sending .bubble, .msg.pending.sending .imgs { opacity: 0.6; }

@@ -50,7 +50,7 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ kind }),
     }).then(({ cancelled, items }) => ({ cancelled, items })),
-  /** 撤回还没被 AI 取走的指令，返回 { text, images }（原文和图片引用，用来放回待发送区） */
+  /** 撤回还没被 AI 取走的指令，返回 { text, images }（原文和图片引用，用来放回输入框） */
   withdraw: (id, pendingId) =>
     request(`/api/threads/${enc(id)}/queue/${enc(pendingId)}`, { method: 'DELETE' }),
 };
