@@ -27,6 +27,8 @@
   --shadow: 0 10px 34px rgba(0, 0, 0, 0.4);
   --radius: 14px;
   --radius-sm: 8px;
+  --shimmer-base: #8a8a8a; /* “AI 执行中”文字：底色 + 扫过的高光 */
+  --shimmer-peak: #ffffff;
   --font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, sans-serif;
   --mono: ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
   --col-width: 1026px; /* 聊天内容列的最大宽度：表格、代码块能多显示一些内容 */
@@ -54,5 +56,7 @@
     --hover: rgba(0, 0, 0, 0.05);
     --active: rgba(0, 0, 0, 0.09);
     --shadow: 0 10px 34px rgba(0, 0, 0, 0.12);
+    --shimmer-base: #7c7c7c;
+    --shimmer-peak: #000000;
   }
 }

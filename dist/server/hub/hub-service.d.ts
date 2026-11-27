@@ -12,13 +12,34 @@ import { ImageData } from '../../types/index.js';
 import { PendingInstruction } from '../../utils/pending-instruction-store.js';
 import { ThreadMeta, StoredImage } from './thread-store.js';
 type Emit = (event: string, payload: unknown) => void;
+/** 推给页面的线程信息：等你回复的线程多带一个熔断时刻 */
+export type ThreadView = ThreadMeta & {
+    deadlineAt?: number;
+};
+/** 标题最长字数（和 ThreadStore.create 的截断保持一致） */
+export declare const MAX_TITLE_LENGTH = 60;
+/** 按对话计时的「无人响应就结束」时钟（由 web-server 提供） */
+export interface ThreadClock {
+    /** 这个对话无人响应、会被结束的时刻（毫秒时间戳） */
+    deadlineOf(threadId: string): number | undefined;
+    /** 这个对话有了新汇报：重新开始计时 */
+    touch(threadId: string): void;
+}
 export declare class HubService {
     private readonly emit;
     private readonly processKey;
+    private readonly clock;
     /** 本进程最近使用的线程：AI 续等（work_summary 为 "."）且没带标题时归到它 */
     private lastThreadId;
-    constructor(emit: Emit, processKey: string);
+    constructor(emit: Emit, processKey: string, clock?: ThreadClock);
+    /** 等你回复的线程附上熔断时刻，页面据此显示剩余 mm:ss */
+    view(meta: ThreadMeta): ThreadView;
+    list(): ThreadView[];
     private pushThread;
+    /** 用户在这个对话里有操作，熔断时刻往后推了：只推时刻，不刷整条线程信息 */
+    pushDeadline(threadId: string): void;
+    /** 用户在聊天页里改标题。返回新的线程信息；标题为空/对话不存在返回 undefined */
+    renameThread(threadId: string, rawTitle: string): ThreadMeta | undefined;
     private pushMessage;
     private pushUpdate;
     /** AI 发起（或续等）一个反馈会话：落一条 AI 消息，线程进入“等你回复” */
@@ -41,6 +62,11 @@ export declare class HubService {
         images?: ImageData[] | undefined;
         end?: boolean | undefined;
     }): void;
+    /**
+     * AI 通过 wait_feedback / poll_feedback 真正拿到了这个会话里用户的回复：做个标记。
+     * 没有这个标记的回复，说明 AI 在拿到之前就结束了本轮，Cursor 的 stop 钩子据此叫它回来取（见 hooks/resume-decision.ts）。
+     */
+    recordReplyDelivered(threadId: string, sessionId: string): void;
     /**
      * 用户发出一条排队指令：写进队列（AI 之后取走）+ 在聊天里记一个气泡。
      * images 是已经存在这个对话目录里的图片（先上传、再引用）。

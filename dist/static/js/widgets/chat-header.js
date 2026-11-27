@@ -1,6 +1,9 @@
-// 顶部：标题 + 状态胶囊（等你回复 / AI 工作中 mm:ss / 已结束）+ 掉线横幅
+// 顶部：标题 + 状态胶囊（等你回复 · 剩余 mm:ss / 已结束）+ 掉线横幅
+// “AI 工作中”不在这里显示：它挪到了消息流末尾（见 chat-tail.js）
 import { store, activeThread } from '../core/state.js';
-import { h, fmtDuration } from '../core/utils.js';
+import { h, fmtCountdown } from '../core/utils.js';
+
+const LABEL = { waiting: '等你回复', ended: '已结束' };
 
 export function mountChatHeader(root) {
   const menu = h('button', { class: 'ch-menu', type: 'button', text: '☰', title: '对话列表' });
@@ -12,23 +15,30 @@ export function mountChatHeader(root) {
 
   root.append(h('div', { class: 'ch' }, menu, title, chip), banner);
 
+  function chipText(t) {
+    const label = LABEL[t.status];
+    // 等你回复：显示还剩多久会被结束（服务端按这个对话单独计时）
+    if (t.status === 'waiting' && t.deadlineAt) return `${label} · 剩余 ${fmtCountdown(t.deadlineAt - Date.now())}`;
+    return label;
+  }
+
   function render() {
     const t = activeThread();
     title.textContent = t ? t.title : '';
     banner.classList.toggle('hidden', store.get('connected'));
-    if (!t) {
+    if (!t || !LABEL[t.status]) {
       chip.classList.add('hidden');
       return;
     }
     chip.classList.remove('hidden');
     chip.className = `chip ${t.status}`;
-    const label = { waiting: '等你回复', working: 'AI 工作中', ended: '已结束' }[t.status] || '';
-    chip.lastChild.textContent = t.status === 'working' ? `${label} · ${fmtDuration(Date.now() - t.statusSince)}` : label;
+    chip.lastChild.textContent = chipText(t);
   }
 
   store.on(['threads', 'activeId', 'connected'], render);
   setInterval(() => {
-    if (activeThread()?.status === 'working') render(); // 只有“工作中”需要秒级刷新
+    const t = activeThread();
+    if (t && t.status === 'waiting' && t.deadlineAt) render(); // 倒计时每秒走一格
   }, 1000);
   render();
 }

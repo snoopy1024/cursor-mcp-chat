@@ -52,13 +52,17 @@ export class WebServer {
   private static readonly MAX_CONSECUTIVE_TIMEOUTS = 30; // 仅用于旧页面展示，真正的熔断看 FUSE_IDLE_MS
   private static readonly RESULT_RETENTION_MS = 10 * 60 * 1000;
   // 有页面在线时，会话到期会静默续期；单个会话最长续期到这个上限，之后才自动待机。
+  // 默认 2 小时：必须比熔断线（1 小时）长，否则页面开着也会在半小时就把 AI 叫醒，对话白白多出一次收尾的机会。
   private static readonly HARD_CAP_MS =
-    Math.max(5, Math.floor(Number(process.env['MCP_SESSION_HARD_CAP_SECONDS'])) || 1800) * 1000;
-  // 熔断：从汇报弹出页面起，用户在网页上连续这么久没有任何操作（回复/排队/点击/输入/滚动），
-  // 才通知 AI 彻底结束（默认 1 小时）。新汇报弹出时重新计时。
+    Math.max(5, Math.floor(Number(process.env['MCP_SESSION_HARD_CAP_SECONDS'])) || 7200) * 1000;
+  // 熔断：每个对话各自计时。从这个对话的汇报弹出页面起，用户在网页上连续这么久没有对它做任何操作
+  // （回复/排队/正在看它时的点击/输入/滚动），才通知 AI 彻底结束（默认 1 小时）。新汇报弹出时重新计时。
   private static readonly FUSE_IDLE_MS =
     Math.max(5, Math.floor(Number(process.env['MCP_FUSE_IDLE_SECONDS'])) || 3600) * 1000;
+  // 没带对话信息的活动（旧版页面、没有线程的会话）：对所有对话都算数
   private lastHumanActivityAt = Date.now();
+  // 对话 ID -> 用户最近一次响应这个对话的时刻
+  private threadActivityAt = new Map<string, number>();
   // 自动开页前等旧标签页重连：只在网页服务刚启动后的这段时间内生效，最多等这么久（毫秒）
   private static readonly PAGE_RECONNECT_WINDOW_MS = 60 * 1000;
   private static readonly PAGE_RECONNECT_GRACE_MS = 12000;
@@ -66,10 +70,19 @@ export class WebServer {
   private hub: HubService;
   private consumedWatcher: ConsumedWatcher;
   private readonly processKey = `${process.pid}-${Date.now().toString(36)}`;
-  // 单次 wait_feedback 最长阻塞秒数，默认 240。阻塞期间由 utils/progress-keepalive 发 progress 心跳，
-  // 躲过 Cursor 的 120 秒空闲超时；而单次调用总时长上限约等于 mcp.json 的 timeout（实测 300s 配置下约 284 秒
-  // 被重发），所以默认留 ~40 秒余量，上限钳到 270。可用 MCP_MAX_WAIT_SECONDS（1~270）调整。
-  static readonly MAX_WAIT_SECONDS = Math.min(270, Math.max(1, Math.floor(Number(process.env['MCP_MAX_WAIT_SECONDS'])) || 240));
+  // 单次 wait_feedback 最长阻塞秒数，默认 1200（20 分钟）。阻塞期间由 utils/progress-keepalive 每 15 秒发 progress 心跳，
+  // 躲过 Cursor 的 120 秒空闲超时；Cursor 自带代码里单次工具调用的总时长上限是 60 分钟，所以最多放到 3300（55 分钟）。
+  // 一次挂得越久，模型被迫做「继续还是收尾」决定的次数越少。可用 MCP_MAX_WAIT_SECONDS（1~3300）调整。
+  static readonly MAX_WAIT_SECONDS = Math.min(3300, Math.max(1, Math.floor(Number(process.env['MCP_MAX_WAIT_SECONDS'])) || 1200));
+  // AI 传的 wait_seconds 比这个小就抬到这个值（默认等于上限：始终挂满）。设成 1 可以恢复由 AI 自己决定。
+  static readonly MIN_WAIT_SECONDS = Math.min(
+    WebServer.MAX_WAIT_SECONDS,
+    Math.max(1, Math.floor(Number(process.env['MCP_MIN_WAIT_SECONDS'])) || WebServer.MAX_WAIT_SECONDS)
+  );
+  // 会话自己的超时下限（秒）：必须比熔断线还长。否则会话在熔断前就到期，AI 会被一条「[待机]」叫醒，白白多一次收尾的机会。
+  static get MIN_SESSION_TIMEOUT_SECONDS(): number {
+    return Math.ceil(WebServer.FUSE_IDLE_MS / 1000) + 60;
+  }
 
   constructor(config: Config) {
     this.config = config;
@@ -101,7 +114,10 @@ export class WebServer {
       pingInterval: 25000
     });
 
-    this.hub = new HubService((event, payload) => this.io.emit(event, payload), this.processKey);
+    this.hub = new HubService((event, payload) => this.io.emit(event, payload), this.processKey, {
+      deadlineOf: (threadId) => this.deadlineOf(threadId),
+      touch: (threadId) => this.markThreadActivity(threadId)
+    });
     // 指令可能被 Cursor 钩子等别的进程取走：定时对账，让网页上的气泡及时变成“AI 已取走”
     this.consumedWatcher = new ConsumedWatcher({
       hasClients: () => (this.io?.engine?.clientsCount ?? 0) > 0,
@@ -283,7 +299,7 @@ export class WebServer {
     registerThreadRoutes(
       this.app,
       this.hub,
-      () => this.markHumanActivity(),
+      (threadId) => this.markHumanActivity(threadId),
       (images) => this.imageProcessor.processImages(images)
     );
 
@@ -593,9 +609,12 @@ export class WebServer {
         }
       });
 
-      // 用户在页面上有任何操作（点击/输入/滚动/鼠标移动，前端已节流）：重置「无人操作」熔断计时
-      socket.on('user_activity', () => {
-        this.markHumanActivity();
+      // 用户在页面上有任何操作（点击/输入/滚动/鼠标移动，前端已节流）：重置「无人操作」熔断计时。
+      // 带 threadId 的只算给用户正在看的那个对话；不带的（旧版页面）算给所有对话。
+      socket.on('user_activity', (data?: { threadId?: unknown }) => {
+        const threadId = typeof data?.threadId === 'string' ? data.threadId : undefined;
+        this.markHumanActivity(threadId);
+        if (threadId) this.hub.pushDeadline(threadId);
       });
 
       // 提交反馈
@@ -690,7 +709,7 @@ export class WebServer {
       });
 
       this.clearSessionTimer(feedbackData.sessionId);
-      this.markHumanActivity();
+      this.markHumanActivity(session.threadId);
       this.sessionStorage.notifyWaiters(feedbackData.sessionId);
 
       if (session.threadId) {
@@ -735,9 +754,24 @@ export class WebServer {
     this.sessionTimers.set(sessionId, timer);
   }
 
+  /** 这个对话最近一次有人响应的时刻（对话自己的操作，或不带对话信息的全局操作，取较新的） */
+  private activityOf(threadId?: string): number {
+    const own = threadId ? this.threadActivityAt.get(threadId) : undefined;
+    return Math.max(own ?? 0, this.lastHumanActivityAt);
+  }
+
+  /** 这个对话无人响应、会被熔断结束的时刻 */
+  private deadlineOf(threadId: string): number {
+    return this.activityOf(threadId) + WebServer.FUSE_IDLE_MS;
+  }
+
+  private markThreadActivity(threadId: string): void {
+    this.threadActivityAt.set(threadId, Date.now());
+  }
+
   /** 定时器间隔不超过「距熔断线还剩多久」，保证熔断准点触发，而不是等下一个续期周期 */
-  private nextTimerMs(timeoutMs: number): number {
-    const untilFuse = WebServer.FUSE_IDLE_MS - (Date.now() - this.lastHumanActivityAt);
+  private nextTimerMs(timeoutMs: number, threadId?: string): number {
+    const untilFuse = WebServer.FUSE_IDLE_MS - (Date.now() - this.activityOf(threadId));
     return Math.min(timeoutMs, Math.max(1000, untilFuse));
   }
 
@@ -762,7 +796,7 @@ export class WebServer {
     // 熔断按“从汇报弹出页面起，网页上累计无任何操作的时间”判断：新汇报重置起点，
     // 页面上的点击/输入/滚动等活动也会重置；待机续等不算活动。
     // 必须先于静默续期检查，否则页面一直开着时，要等到续期上限才轮得到熔断检查。
-    const idleMs = now - this.lastHumanActivityAt;
+    const idleMs = now - this.activityOf(session.threadId);
     const fused = idleMs >= WebServer.FUSE_IDLE_MS;
 
     // 有页面在线且没到熔断线：静默续期，不打扰用户、不消耗 AI 的调用次数（到硬上限为止）。
@@ -771,7 +805,7 @@ export class WebServer {
     if (!fused && pageOnline && now - createdAt < WebServer.HARD_CAP_MS) {
       session.startTime = now;
       this.sessionStorage.updateSession(sessionId, { startTime: now });
-      this.armSessionTimer(sessionId, this.nextTimerMs(session.timeout));
+      this.armSessionTimer(sessionId, this.nextTimerMs(session.timeout, session.threadId));
       logger.debug(`会话 ${sessionId} 到期但页面在线，已静默续期`);
       return;
     }
@@ -822,13 +856,14 @@ export class WebServer {
     }
     if (fused) {
       // 熔断通知已发出；重置计时，避免 AI 若仍重试时立刻再次熔断
-      this.markHumanActivity();
+      this.markHumanActivity(session.threadId);
     }
   }
 
-  /** 用户有了任何操作（回复/排队）：重置熔断计时 */
-  private markHumanActivity(): void {
-    this.lastHumanActivityAt = Date.now();
+  /** 用户有了任何操作（回复/排队）：重置熔断计时。带 threadId 只算这个对话，不带的算所有对话 */
+  private markHumanActivity(threadId?: string): void {
+    if (threadId) this.markThreadActivity(threadId);
+    else this.lastHumanActivityAt = Date.now();
     this.consecutiveTimeouts = 0;
   }
 
@@ -859,7 +894,7 @@ export class WebServer {
       }
       this.hub.queueInstruction({ threadId, text, images });
       this.hub.markWorking(threadId); // 没有存活的等待会话，线程不应再显示“等你回复”
-      this.markHumanActivity();
+      this.markHumanActivity(threadId);
       socket.emit('feedback_submitted', { success: true, queued: true, message: 'AI 没有在等待，已作为排队指令保存' });
     } catch (error) {
       logger.warn('回复转排队指令失败:', error);
@@ -919,15 +954,12 @@ export class WebServer {
 
     // “续等”：AI 因待机提示重新调用，work_summary 只是个占位符，不当作新汇报
     const standby = WebServer.isStandbySummary(workSummary);
-    // 新汇报弹出页面的这一刻，才开始计「无人操作」的熔断时间：Cursor 之前干了多久活都不该算进去。
-    // 续等（"."）不重置，否则 AI 一直续等就永远熔断不了。
-    if (!standby) this.lastHumanActivityAt = now;
-
     this.sessionStorage.createSession(sessionId, session);
-    this.armSessionTimer(sessionId, this.nextTimerMs(timeoutMs));
     performanceMonitor.recordSessionCreated();
 
     try {
+      // 新汇报弹出页面的这一刻，这个对话才开始计「无人操作」的熔断时间（在 attachSession 里重置）：
+      // Cursor 之前干了多久活都不该算进去。续等（"."）不重置，否则 AI 一直续等就永远熔断不了。
       session.threadId = this.hub.attachSession({
         sessionId,
         workSummary,
@@ -939,6 +971,9 @@ export class WebServer {
     } catch (error) {
       logger.warn('写入对话线程失败（不影响反馈流程）:', error);
     }
+    // 没有对话线程可以单独计时时，退回全局计时
+    if (!standby && !session.threadId) this.lastHumanActivityAt = now;
+    this.armSessionTimer(sessionId, this.nextTimerMs(timeoutMs, session.threadId));
 
     const feedbackUrl = this.generateFeedbackUrl();
     logger.info(`创建异步反馈会话: ${sessionId}, 超时: ${timeoutSeconds}秒${standby ? '（续等）' : ''}`);
@@ -1021,6 +1056,16 @@ export class WebServer {
 
       timer = setTimeout(finish, waitMs);
     });
+  }
+
+  /** AI 已经拿到了这个会话里用户的回复：在对话记录里标记「已取走」（失败不影响送达） */
+  markReplyDelivered(sessionId: string): void {
+    try {
+      const threadId = this.sessionStorage.getSession(sessionId)?.threadId;
+      if (threadId) this.hub.recordReplyDelivered(threadId, sessionId);
+    } catch (error) {
+      logger.warn('标记回复已取走失败（不影响送达）:', error);
+    }
   }
 
   /**

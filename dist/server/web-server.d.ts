@@ -28,6 +28,7 @@ export declare class WebServer {
     private static readonly HARD_CAP_MS;
     private static readonly FUSE_IDLE_MS;
     private lastHumanActivityAt;
+    private threadActivityAt;
     private static readonly PAGE_RECONNECT_WINDOW_MS;
     private static readonly PAGE_RECONNECT_GRACE_MS;
     private startedAtMs;
@@ -35,6 +36,8 @@ export declare class WebServer {
     private consumedWatcher;
     private readonly processKey;
     static readonly MAX_WAIT_SECONDS: number;
+    static readonly MIN_WAIT_SECONDS: number;
+    static get MIN_SESSION_TIMEOUT_SECONDS(): number;
     constructor(config: Config);
     /**
      * 设置优雅退出处理
@@ -68,6 +71,11 @@ export declare class WebServer {
      * 装载/重置某会话的服务端权威超时定时器
      */
     private armSessionTimer;
+    /** 这个对话最近一次有人响应的时刻（对话自己的操作，或不带对话信息的全局操作，取较新的） */
+    private activityOf;
+    /** 这个对话无人响应、会被熔断结束的时刻 */
+    private deadlineOf;
+    private markThreadActivity;
     /** 定时器间隔不超过「距熔断线还剩多久」，保证熔断准点触发，而不是等下一个续期周期 */
     private nextTimerMs;
     private clearSessionTimer;
@@ -75,7 +83,7 @@ export declare class WebServer {
      * 服务端超时处理：把等待中的会话转换为可轮询的 timed_out 状态。
      */
     private handleSessionTimeout;
-    /** 用户有了任何操作（回复/排队）：重置熔断计时 */
+    /** 用户有了任何操作（回复/排队）：重置熔断计时。带 threadId 只算这个对话，不带的算所有对话 */
     private markHumanActivity;
     /** AI 通过 check_pending_instructions 取走指令后调用：把聊天页里的排队气泡标记为已送达 */
     onInstructionsConsumed(items: PendingInstruction[]): void;
@@ -98,6 +106,8 @@ export declare class WebServer {
      * 最多阻塞 waitSeconds 秒（不超过 MAX_WAIT_SECONDS）；调用方负责在阻塞期间发 progress 心跳。
      */
     waitForFeedback(sessionId: string, waitSeconds?: number): Promise<FeedbackSessionSnapshot>;
+    /** AI 已经拿到了这个会话里用户的回复：在对话记录里标记「已取走」（失败不影响送达） */
+    markReplyDelivered(sessionId: string): void;
     /**
      * 立即读取会话状态；若刚好越过 deadline，则主动执行一次超时收口。
      */

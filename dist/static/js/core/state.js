@@ -16,7 +16,6 @@ export const store = createStore({
   activeId: null,     // 当前打开的线程
   messages: {},       // threadId -> 消息数组（已加载的）
   connected: false,   // Socket 是否在线
-  search: '',         // 左侧搜索词
   sidebarOpen: false, // 移动端侧栏
   soundOn: localStorage.getItem(SOUND_KEY) !== '0',
   seen: loadSeen(),   // threadId -> 已读到的时间戳

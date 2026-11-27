@@ -2,6 +2,7 @@
 import { store, markSeen, persistSound } from './state.js';
 import { bus } from './bus.js';
 import { api } from './api.js';
+import { outbox } from './outbox.js';
 import { connectSocket } from './socket.js';
 import { toast } from '../widgets/toast.js';
 import { notifyNewReport } from '../widgets/notify.js';
@@ -20,6 +21,7 @@ export function createController() {
     try {
       const list = await api.messages(id);
       store.get('messages')[id] = list;
+      outbox.reconcile(id, list); // 断线期间其实已经送到的，别再显示成“发送中/失败”
       store.touch('messages');
       if (store.get('activeId') === id) bus.emit('messages:reset');
     } catch (e) {
@@ -74,6 +76,11 @@ export function createController() {
       bus.emit('reply:error', '连接中断，请等待重连后重试');
     },
     onThread: upsertThread,
+    // 用户在某个对话上有操作，它的「无人响应就结束」时刻往后推了
+    onDeadline({ id, deadlineAt }) {
+      const meta = store.get('threads').find((t) => t.id === id);
+      if (meta && meta.status === 'waiting') upsertThread({ ...meta, deadlineAt });
+    },
     onMessage({ threadId, message }) {
       const loaded = store.get('messages')[threadId];
       if (loaded && !loaded.some((m) => m.id === message.id)) {
@@ -81,6 +88,8 @@ export function createController() {
         store.touch('messages');
         bus.emit('message:new', { threadId, message });
       }
+      // 服务端推回了我们发的那条：它已经是正式消息，“发送中”的气泡可以撤掉了
+      if (message.role === 'user') outbox.settle(threadId, message);
       if (message.role === 'ai' && message.kind === 'report') {
         const watching = document.hasFocus() && !document.hidden && threadId === store.get('activeId');
         if (watching) markSeen(threadId, message.ts);
@@ -140,15 +149,27 @@ export function createController() {
         toast(e.message, 'error');
       }
     },
+    /** 改标题：成功后以服务端返回为准；失败弹提示，返回是否成功 */
+    async renameThread(id, title) {
+      try {
+        upsertThread(await api.rename(id, title));
+        return true;
+      } catch (e) {
+        toast(e.message, 'error');
+        return false;
+      }
+    },
     setSound(on) {
       persistSound(on);
       store.set({ soundOn: on });
     },
     reportActivity() {
-      socket.reportActivity();
+      // 用户的操作算给他正在看的那个对话
+      socket.reportActivity(store.get('activeId'));
     },
+    /** 通过 websocket 发出回复；返回 false 表示没发出去（连接已断） */
     sendReply({ threadId, sessionId, text, images, end }) {
-      socket.sendReply({
+      return socket.sendReply({
         sessionId,
         threadId,
         text,

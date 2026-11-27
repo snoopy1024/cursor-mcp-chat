@@ -26,11 +26,27 @@ function toImageData(raw: unknown): ImageData | null {
 export function registerThreadRoutes(
   app: express.Application,
   hub: HubService,
-  onHumanActivity: () => void,
+  onHumanActivity: (threadId?: string) => void,
   processImages: ProcessImages
 ): void {
   app.get('/api/threads', (_req, res) => {
-    res.json({ success: true, threads: ThreadStore.list() });
+    res.json({ success: true, threads: hub.list() });
+  });
+
+  // 改标题：只改显示的名字，之后不再跟着 Cursor 里的对话名变
+  app.patch('/api/threads/:id', (req, res) => {
+    const id = req.params.id;
+    if (!ThreadStore.get(id)) {
+      res.status(404).json({ success: false, error: '对话不存在' });
+      return;
+    }
+    const title = typeof req.body?.title === 'string' ? req.body.title : '';
+    const meta = hub.renameThread(id, title);
+    if (!meta) {
+      res.status(400).json({ success: false, error: '标题不能为空' });
+      return;
+    }
+    res.json({ success: true, thread: hub.view(meta) });
   });
 
   app.get('/api/threads/:id/messages', (req, res) => {
@@ -118,7 +134,7 @@ export function registerThreadRoutes(
     }
     try {
       const inst = hub.queueInstruction({ threadId: id, text, images });
-      onHumanActivity();
+      onHumanActivity(id);
       res.json({ success: true, id: inst.id });
     } catch (e) {
       logger.warn(`排队指令失败: ${(e as Error).message}`);
@@ -148,7 +164,7 @@ export function registerThreadRoutes(
       return;
     }
     hub.recordWithdrawn({ threadId: id, pendingId });
-    onHumanActivity();
+    onHumanActivity(id);
     // 图片文件还在对话目录里：连同文字一起还给页面，放回待发送区后可以直接重新发
     const images = (publicMessage(id, msg)['images'] as unknown[] | undefined) ?? [];
     res.json({ success: true, text: msg.text, images });

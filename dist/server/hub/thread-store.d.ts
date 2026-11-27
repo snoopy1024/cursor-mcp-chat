@@ -38,6 +38,8 @@ export interface ThreadMeta {
     /** 列表里显示的标题：优先是 Cursor 里这个对话的名字，拿不到时用 AI 传的 title */
     title: string;
     titleSource: 'cursor' | 'ai' | 'auto';
+    /** 用户在聊天页里手动改过标题：之后不再跟着 Cursor 里的对话名变 */
+    userRenamed?: boolean | undefined;
     /** AI 调 collect_feedback 时传的 title，没有对话信息（钩子没装）时靠它归并汇报 */
     aiTitle?: string | undefined;
     /** Cursor 的对话 ID（来自钩子）：同一个对话的汇报一定归到同一个线程，不同对话各自独立 */

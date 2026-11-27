@@ -2,7 +2,8 @@
 import { store } from '../core/state.js';
 import { api } from '../core/api.js';
 import { staged } from '../core/staged.js';
-import { h, fmtTime, copyText } from '../core/utils.js';
+import { outbox } from '../core/outbox.js';
+import { h, fmtTime, fmtElapsed, copyText } from '../core/utils.js';
 import { icon } from '../core/icons.js';
 import { renderMarkdown } from '../core/markdown.js';
 import { openLightbox } from './lightbox.js';
@@ -49,33 +50,45 @@ function copyButton(getText) {
   return btn;
 }
 
-function buildAi(m) {
+// 这一轮 AI 执行了多久：汇报顶部的“用时 47 秒”（不到 1 秒的不显示）
+function turnTime(elapsedMs) {
+  return elapsedMs >= 1000 ? h('div', { class: 'turn-time', text: `用时 ${fmtElapsed(elapsedMs)}` }) : null;
+}
+
+function buildAi(m, opts) {
   const body = h('div', { class: 'md' });
   renderMarkdown(body, m.text);
 
   return h(
     'div',
     { class: 'msg ai', dataset: { id: m.id } },
-    h('div', { class: 'msg-col' }, body, h('div', { class: 'msg-foot' }, copyButton(() => m.text), h('span', { class: 'time', text: fmtTime(m.ts) })))
+    h(
+      'div',
+      { class: 'msg-col' },
+      turnTime(opts.elapsedMs),
+      body,
+      h('div', { class: 'msg-foot' }, copyButton(() => m.text), h('span', { class: 'time', text: fmtTime(m.ts) }))
+    )
+  );
+}
+
+// 用户消息里的图片：点开看大图
+function imageStrip(images) {
+  return h(
+    'div',
+    { class: 'imgs' },
+    images.map((img) => {
+      const node = h('img', { src: img.url, alt: img.name, loading: 'lazy' });
+      node.addEventListener('click', () => openLightbox(img.url));
+      return node;
+    })
   );
 }
 
 function buildUser(m) {
   const col = h('div', { class: 'msg-col' });
 
-  if (m.images?.length) {
-    col.append(
-      h(
-        'div',
-        { class: 'imgs' },
-        m.images.map((img) => {
-          const node = h('img', { src: img.url, alt: img.name, loading: 'lazy' });
-          node.addEventListener('click', () => openLightbox(img.url));
-          return node;
-        })
-      )
-    );
-  }
+  if (m.images?.length) col.append(imageStrip(m.images));
   if (m.text) col.append(h('div', { class: 'bubble', text: m.text }));
 
   const foot = h('div', { class: 'msg-foot' }, h('span', { text: fmtTime(m.ts) }));
@@ -93,8 +106,30 @@ function buildSystem(m) {
   return h('div', { class: `msg system ${m.kind}`, dataset: { id: m.id } }, h('span', { class: 'sys-pill', text: m.text }));
 }
 
-export function createMessageEl(m) {
-  if (m.role === 'ai') return buildAi(m);
+/** 点了发送、服务端还没确认的消息：发送中（转圈）/ 发送失败（原因 + 重试 + 删除） */
+export function createPendingEl(item) {
+  const col = h('div', { class: 'msg-col' });
+  if (item.images.length) col.append(imageStrip(item.images));
+  if (item.text) col.append(h('div', { class: 'bubble', text: item.text }));
+
+  const foot = h('div', { class: 'msg-foot pinned' });
+  if (item.status === 'failed') {
+    const retry = h('button', { type: 'button', title: '重新发送', text: '重试' });
+    retry.addEventListener('click', () => item.retry?.());
+    const drop = h('button', { type: 'button', title: '不发了，删掉这条', text: '删除' });
+    drop.addEventListener('click', () => outbox.remove(item.id));
+    foot.append(h('span', { class: 'tag failed', title: item.error, text: '发送失败' }), h('span', { class: 'why', title: item.error, text: item.error }), retry, drop);
+  } else {
+    foot.append(h('span', { class: 'tag sending' }, h('i', { class: 'spin' }), '发送中…'));
+  }
+  col.append(foot);
+
+  return h('div', { class: `msg user pending ${item.status}`, dataset: { pending: item.id } }, col);
+}
+
+/** opts.elapsedMs：AI 汇报这一轮用了多久（毫秒），由消息流按上下文算出 */
+export function createMessageEl(m, opts = {}) {
+  if (m.role === 'ai') return buildAi(m, opts);
   if (m.role === 'user') return buildUser(m);
   return buildSystem(m);
 }

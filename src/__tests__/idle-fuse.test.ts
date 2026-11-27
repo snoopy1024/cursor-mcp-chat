@@ -57,6 +57,9 @@ describe('无人操作熔断（从汇报弹出页面起计时）', () => {
   test('页面一直开着也会按时熔断，不用等到续期上限', async () => {
     const { session_id } = await webServer.createFeedbackSession('汇报', 300);
     internals().io.sockets.sockets.set('fake-page', {}); // 假装有页面在线
+    // 熔断按对话各自计时：这个对话自汇报弹出后一小时多都没人响应
+    const threadId = internals().sessionStorage.getSession(session_id).threadId as string;
+    internals().threadActivityAt.set(threadId, Date.now() - HOUR_AND_MORE);
     internals().lastHumanActivityAt = Date.now() - HOUR_AND_MORE;
 
     internals().handleSessionTimeout(session_id);

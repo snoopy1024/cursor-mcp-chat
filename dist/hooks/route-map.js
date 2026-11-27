@@ -77,6 +77,20 @@ export function learnRoute(payload) {
         .slice(0, MAX_ROUTES);
     writeRoutes(Object.fromEntries(kept));
 }
+/**
+ * 严格版：只认「认领 / 学到的」对应关系，不用目录名猜。
+ * 给会自动提交消息的钩子（stop）用：猜错了就是往别的项目的对话里塞话，宁可不动。
+ */
+export function resolveConversationThread(payload) {
+    const conversationId = conversationOf(payload);
+    if (!conversationId)
+        return undefined;
+    const bound = ThreadStore.findByConversation(conversationId);
+    if (bound)
+        return bound;
+    const routed = readRoutes()[conversationId];
+    return routed ? ThreadStore.get(routed.threadId) : undefined;
+}
 /** 这次工具调用属于哪些网页对话 */
 export function resolveThreadIds(payload) {
     const conversationId = conversationOf(payload);

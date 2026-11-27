@@ -16,6 +16,7 @@ import { PendingInstructionStore } from '../utils/pending-instruction-store.js';
 import { buildPendingToolContent } from '../utils/pending-images.js';
 import { ConversationClaims, claimKey } from '../utils/conversation-claims.js';
 import { safeWaitSeconds, startProgressKeepalive } from '../utils/progress-keepalive.js';
+import { buildWaitingText, resolveWaitSeconds } from '../utils/wait-policy.js';
 
 // 连接存活探测间隔（毫秒），用 ping 请求（双向）发现 transport 是否已断。
 // 注意：实测 ping 不能重置 Cursor 对单次工具调用的 120 秒空闲超时，
@@ -52,6 +53,8 @@ export class MCPServer {
   private heartbeatFailures = 0;
   private httpSessions = new Map<string, HttpSession>();
   private transportMode: 'stdio' | 'http' = 'stdio';
+  // 每个反馈会话已经续等了几次、从什么时候开始等：写进 waiting 的返回文字，让每次内容都不一样
+  private waitProgress = new Map<string, { count: number; since: number }>();
 
   constructor(config: Config) {
     this.config = config;
@@ -165,8 +168,9 @@ export class MCPServer {
       {
         description:
           'Create a feedback session and return immediately. The result contains session_id. ' +
-          `After this tool returns, call wait_feedback with that session_id (blocks up to ${WebServer.MAX_WAIT_SECONDS} seconds per call); ` +
-          'call it again while status is waiting. Do not call collect_feedback repeatedly for the same session. ' +
+          `After this tool returns, call wait_feedback with that session_id (blocks up to ${Math.round(WebServer.MAX_WAIT_SECONDS / 60)} minutes per call, do not pass wait_seconds); ` +
+          'call it again while status is waiting, and never write a final answer while the session is still waiting. ' +
+          'Do not call collect_feedback repeatedly for the same session. ' +
           'Pass the same short `title` (project or task name) on every call so reports are grouped into one conversation in the chat page. ' +
           'If a wait result says [待机] (standby), call collect_feedback again with work_summary set to "." and the same title; do not rewrite the report.',
         inputSchema: {
@@ -186,7 +190,8 @@ export class MCPServer {
       },
       async (args: Record<string, unknown>): Promise<CallToolResult> => {
         const workSummary = this.extractWorkSummary(args);
-        const timeoutSeconds = this.config.dialogTimeout;
+        // 会话自己的超时必须比熔断线（默认 1 小时）还长：否则会话在熔断前到期，AI 会被「[待机]」叫醒、白白多一次收尾的机会
+        const timeoutSeconds = Math.max(this.config.dialogTimeout, WebServer.MIN_SESSION_TIMEOUT_SECONDS);
         await this.ensureWebServer();
         const rawTitle = [args['title'], args['project']].find((v) => typeof v === 'string' && v.trim()) as string | undefined;
         // 钩子在工具执行前认领了“这次调用来自哪个 Cursor 对话”（没装钩子时没有，回退到按 title 归并）
@@ -196,6 +201,8 @@ export class MCPServer {
           ...(claim ? { conversationId: claim.conversationId, ...(claim.chatName ? { chatName: claim.chatName } : {}) } : {})
         });
         logger.mcp('collect_feedback', { work_summary: workSummary, session_id: session.session_id }, session);
+        // 续等次数和累计等待时长从会话创建那一刻算起
+        this.waitProgress.set(session.session_id, { count: 0, since: Date.now() });
         return {
           content: [{
             type: 'text',
@@ -204,7 +211,7 @@ export class MCPServer {
               `session_id: ${session.session_id}`,
               'status: waiting',
               `反馈页面: ${this.getFeedbackUrlFromSnapshot(session)}`,
-              `下一步：调用 wait_feedback({ session_id, wait_seconds: ${WebServer.MAX_WAIT_SECONDS} })；若仍为 waiting，直接再次调用 wait_feedback。`
+              '下一步：调用 wait_feedback({ session_id })（不要传 wait_seconds，它会一次挂住很久）；若仍为 waiting，直接再次调用 wait_feedback，不要输出最终回答。'
             ].join('\n')
           }],
           isError: false
@@ -216,23 +223,28 @@ export class MCPServer {
       'wait_feedback',
       {
         description:
-          `Block until the user replies, for at most ${WebServer.MAX_WAIT_SECONDS} seconds per call (keepalive is sent automatically). ` +
-          'Use the session_id returned by collect_feedback. If status is waiting, simply call wait_feedback again.',
+          `Block until the user replies, for up to ${Math.round(WebServer.MAX_WAIT_SECONDS / 60)} minutes per call (keepalive is sent automatically). ` +
+          'Use the session_id returned by collect_feedback. Do NOT pass wait_seconds: the server always waits as long as it safely can. ' +
+          'If status is waiting, immediately call wait_feedback again; a waiting result is normal, never write a final answer while waiting.',
         inputSchema: {
           session_id: z.string().min(1).describe('collect_feedback返回的session_id'),
-          wait_seconds: z.number().int().min(1).max(WebServer.MAX_WAIT_SECONDS).optional().describe(`本次最多等待秒数，默认${WebServer.MAX_WAIT_SECONDS}秒`)
+          wait_seconds: z.number().int().min(1).max(WebServer.MAX_WAIT_SECONDS).optional().describe('不要传：服务端会一次等到安全上限。传了比上限小的值也会被抬到下限')
         }
       },
       async (args: Record<string, unknown>, extra): Promise<CallToolResult> => {
         const sessionId = typeof args['session_id'] === 'string' ? args['session_id'] : '';
-        const requested = typeof args['wait_seconds'] === 'number' ? args['wait_seconds'] : WebServer.MAX_WAIT_SECONDS;
+        // AI 传的 wait_seconds 只是个建议：太短会让模型每隔几十秒就多一次「收尾」的机会，所以抬到下限（默认=上限）
+        const requested = resolveWaitSeconds(args['wait_seconds'], {
+          min: WebServer.MIN_WAIT_SECONDS,
+          max: WebServer.MAX_WAIT_SECONDS
+        });
         // 客户端没给 progressToken 就没法续命，Cursor 会在 120 秒空闲时掐断，此时自动缩短等待
         const waitSeconds = safeWaitSeconds(extra, requested);
         await this.ensureWebServer();
         const stopKeepalive = startProgressKeepalive(extra, waitSeconds, '等待用户回复中');
         try {
           const result = await this.webServer.waitForFeedback(sessionId, waitSeconds);
-          return this.formatFeedbackSessionResult(result);
+          return this.formatFeedbackSessionResult(result, true);
         } finally {
           stopKeepalive();
         }
@@ -355,8 +367,11 @@ export class MCPServer {
       || `http://${this.config.serverHost || 'localhost'}:${this.webServer.getPort()}`;
   }
 
-  private formatFeedbackSessionResult(result: FeedbackSessionSnapshot): CallToolResult {
+  private formatFeedbackSessionResult(result: FeedbackSessionSnapshot, countWait = false): CallToolResult {
     if (result.status === 'completed' || result.status === 'timed_out') {
+      this.waitProgress.delete(result.session_id);
+      // 用户的回复这一刻才真正交到 AI 手里：标记「已取走」，stop 钩子靠它判断有没有回复被漏掉
+      if (result.status === 'completed') this.webServer.markReplyDelivered(result.session_id);
       const content = this.formatFeedbackForMCP(result.feedback || []);
       content.unshift({
         type: 'text',
@@ -366,6 +381,7 @@ export class MCPServer {
     }
 
     if (result.status === 'not_found' || result.status === 'error' || result.status === 'cancelled') {
+      this.waitProgress.delete(result.session_id);
       return {
         content: [{
           type: 'text',
@@ -375,15 +391,21 @@ export class MCPServer {
       };
     }
 
+    // 仍在等待：只有 wait_feedback 返回才算一次「续等」；poll 只是顺手看一眼，不计数
+    const now = Date.now();
+    const progress = this.waitProgress.get(result.session_id) ?? { count: 0, since: now };
+    if (countWait) progress.count += 1;
+    this.waitProgress.set(result.session_id, progress);
+
     return {
       content: [{
         type: 'text',
-        text: [
-          `反馈会话 ${result.session_id} 仍在等待用户回复。`,
-          'status: waiting',
-          `remaining_seconds: ${result.remaining_seconds ?? 0}`,
-          '请直接再次调用 wait_feedback 继续等待（它会阻塞到用户回复或到点返回，无需先 poll）。'
-        ].join('\n')
+        text: buildWaitingText({
+          sessionId: result.session_id,
+          remainingSeconds: result.remaining_seconds ?? 0,
+          waitCount: Math.max(1, progress.count),
+          elapsedMs: now - progress.since
+        })
       }],
       isError: false
     };

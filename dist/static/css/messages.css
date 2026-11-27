@@ -1,6 +1,8 @@
 .ml { position: relative; flex: 1; min-height: 0; }
 .ml-scroll { position: relative; height: 100%; overflow-y: auto; }
-.ml-inner { max-width: var(--col-width); margin: 0 auto; padding: 22px 20px 12px; }
+.ml-inner { max-width: var(--col-width); margin: 0 auto; padding: 22px 20px 0; }
+/* 消息流末尾：发送中的气泡 + AI 执行中提示（和消息同宽同列，见 working.css） */
+.ml-tail { max-width: var(--col-width); margin: 0 auto; padding: 0 20px 12px; }
 
 .ml-empty {
   height: 100%;
@@ -51,6 +53,21 @@
 .tag.delivered { color: var(--ok); border-color: rgba(78, 201, 176, 0.45); }
 .tag.withdrawn { color: var(--text-faint); }
 .msg.user.is-withdrawn .bubble { opacity: 0.45; text-decoration: line-through; }
+
+/* 点了发送、服务端还没确认的消息：发送中（转圈） / 发送失败（红色 + 原因 + 重试） */
+.msg.pending.sending .bubble, .msg.pending.sending .imgs { opacity: 0.6; }
+.msg.pending.failed .bubble { border: 1px solid rgba(240, 97, 109, 0.5); }
+.tag.sending { display: inline-flex; align-items: center; gap: 6px; }
+.tag .spin {
+  width: 9px; height: 9px; border-radius: 50%;
+  border: 1.5px solid currentColor; border-top-color: transparent;
+  animation: msg-spin 0.8s linear infinite;
+}
+@keyframes msg-spin { to { transform: rotate(360deg); } }
+.tag.failed { color: var(--danger); border-color: rgba(240, 97, 109, 0.5); }
+.msg-foot .why { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--danger); }
+/* AI 汇报顶部的“用时 47 秒”（和消息流末尾“AI 执行中”同一个位置感） */
+.turn-time { margin-bottom: 6px; font-size: 14px; color: var(--text-faint); font-variant-numeric: tabular-nums; }
 
 .msg.system { justify-content: center; margin: 12px 0; }
 .sys-pill {

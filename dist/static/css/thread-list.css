@@ -3,7 +3,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 16px 16px 8px;
+  padding: 18px 26px 10px;
 }
 .tl-logo {
   flex: none;
@@ -23,34 +23,18 @@
 .tl-conn.off { color: var(--danger); }
 .tl-conn.off i { background: var(--danger); }
 
-/* 搜索：像一个列表项，左边放放大镜 */
-.tl-search {
-  display: flex; align-items: center; gap: 10px;
-  margin: 4px 8px 6px; padding: 0 10px; height: 38px;
-  border-radius: 10px; color: var(--text-dim); cursor: text;
-}
-.tl-search:hover, .tl-search:focus-within { background: var(--hover); }
-.tl-search svg { flex: none; }
-.tl-search input {
-  flex: 1; min-width: 0; height: 100%;
-  background: transparent; border: none; outline: none;
-  color: var(--text); font: inherit; font-size: 14.5px; padding: 0;
-}
-.tl-search input::placeholder { color: var(--text-dim); }
-.tl-search input::-webkit-search-cancel-button { cursor: pointer; }
+.tl-list { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 10px 8px; }
+.tl-section { padding: 14px 16px 6px; font-size: 12.5px; color: var(--text-faint); }
 
-.tl-list { flex: 1; min-height: 0; overflow-y: auto; padding: 0 8px 8px; }
-.tl-section { padding: 14px 10px 6px; font-size: 12.5px; color: var(--text-faint); }
-
-/* 单行列表项：标题 + 右侧状态 */
+/* 单行列表项：标题 + 右侧（剩余时间 / 状态），悬停时右侧换成「⋯」 */
 .tl-item {
   position: relative;
   display: flex; align-items: center; gap: 8px;
-  height: 38px; padding: 0 10px;
-  border-radius: 10px;
+  height: 40px; padding: 0 16px;
+  border-radius: 12px;
   cursor: pointer;
 }
-.tl-item:hover { background: var(--hover); }
+.tl-item:hover, .tl-item.menu-open { background: var(--hover); }
 .tl-item.active { background: var(--active); }
 
 .tl-title { flex: 1; min-width: 0; font-size: 14.5px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -70,23 +54,45 @@
 @keyframes tl-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .tl-spin { animation-duration: 2.4s; } }
 
-/* 删除按钮：悬停时盖在状态上 */
-.tl-del {
-  position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
-  display: none;
-  width: 24px; height: 24px; line-height: 22px;
-  border: none; border-radius: 8px;
-  background: var(--active); color: var(--text-dim);
-  font-size: 16px; padding: 0;
+/* 等你回复的对话：剩余多久会被结束（分:秒）；不到 5 分钟变橙色 */
+.tl-time {
+  flex: none; font-size: 12.5px; color: var(--text-faint);
+  font-variant-numeric: tabular-nums; letter-spacing: 0.2px;
 }
-.tl-item:hover .tl-del { display: block; }
-.tl-item:hover .tl-state, .tl-item:hover .tl-badge { visibility: hidden; }
-.tl-del:hover { color: var(--danger); }
+.tl-time.urgent { color: var(--warn); }
+
+/* 「⋯」按钮：悬停 / 菜单打开时盖在右侧的时间和状态上 */
+.tl-more {
+  position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
+  display: none; align-items: center; justify-content: center;
+  width: 28px; height: 28px; padding: 0;
+  border: none; border-radius: 8px;
+  background: transparent; color: var(--text-dim);
+}
+.tl-item:hover .tl-more, .tl-item.menu-open .tl-more { display: inline-flex; }
+.tl-more:hover, .tl-item.menu-open .tl-more { color: var(--text); }
+.tl-item:hover .tl-state, .tl-item:hover .tl-badge, .tl-item:hover .tl-time,
+.tl-item.menu-open .tl-state, .tl-item.menu-open .tl-badge, .tl-item.menu-open .tl-time { visibility: hidden; }
+/* 没有悬停的设备（手机 / 平板）：「⋯」一直显示，时间和状态让位 */
+@media (hover: none) {
+  .tl-more { display: inline-flex; }
+  .tl-item .tl-state, .tl-item .tl-badge, .tl-item .tl-time { visibility: hidden; }
+}
+
+/* 就地改名 */
+.tl-item.renaming { background: var(--active); }
+.tl-rename {
+  flex: 1; min-width: 0; height: 28px; padding: 0 8px; margin: 0 -8px;
+  border: 1px solid var(--border); border-radius: 8px; outline: none;
+  background: var(--composer-bg); color: var(--text);
+  font: inherit; font-size: 14.5px;
+}
+.tl-rename:focus { border-color: var(--text-faint); }
 
 .tl-empty { color: var(--text-faint); font-size: 13px; text-align: center; padding: 30px 16px; line-height: 1.7; }
 
 .tl-foot {
-  padding: 8px 12px 12px;
+  padding: 8px 18px 12px;
   display: flex; align-items: center; gap: 4px;
   font-size: 13px; color: var(--text-dim);
 }

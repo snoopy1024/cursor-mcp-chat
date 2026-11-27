@@ -199,12 +199,12 @@ Whenever you’re about to complete a user request, call the MCP instead of simp
 
 ### AI 代理使用手册（规则，必须遵守）
 
-异步三件套：`collect_feedback` 立即返回 `session_id` → `wait_feedback` 阻塞等待（默认最多 240 秒，期间自动发 progress 心跳）→ `poll_feedback` 立即查询。有聊天页在线时会话到期会静默续期（最长 `MCP_SESSION_HARD_CAP_SECONDS`，默认 30 分钟），之后变为 `timed_out` 并自动代答 `[待机]`；熔断从**汇报弹出页面那一刻**起计时：用户在网页上累计 1 小时（`MCP_FUSE_IDLE_SECONDS`）没有任何操作（回复、排队、点击、输入、滚动、鼠标移动都算操作，会重新计时）才通知 AI 结束任务，Cursor 之前执行了多久都不影响。
+异步三件套：`collect_feedback` 立即返回 `session_id` → `wait_feedback` 阻塞等待（默认一次最多 20 分钟，期间自动发 progress 心跳）→ `poll_feedback` 立即查询。有聊天页在线时会话到期会静默续期（最长 `MCP_SESSION_HARD_CAP_SECONDS`，默认 2 小时），之后变为 `timed_out` 并自动代答 `[待机]`；熔断从**汇报弹出页面那一刻**起计时：用户在网页上累计 1 小时（`MCP_FUSE_IDLE_SECONDS`）没有任何操作（回复、排队、点击、输入、滚动、鼠标移动都算操作，会重新计时）才通知 AI 结束任务，Cursor 之前执行了多久都不影响。
 
 1. **提问、确认、汇报都走 `collect_feedback`**，不能只在聊天里问完就结束。
 2. **结束前循环**：汇报 → 等回复 → 用户有内容就处理后再汇报 → 只有用户反馈为空（或明确说结束）才结束。
-3. **`wait_feedback` 直接按默认时长调用即可**（默认 240 秒，`MCP_MAX_WAIT_SECONDS` 可调，上限 270）。2026-11 在 Cursor 里的实测：单次工具调用有 120 秒空闲超时（`-32001`），只有带 `progressToken` 的 progress 通知能续命，ping 不行；单次调用总时长另有上限（约等于 `mcp.json` 的 `timeout`，300 秒配置下约 284 秒时被重发），所以默认留了余量。服务端会自动发 progress 心跳；若客户端没给 `progressToken`，会自动把本次等待缩短到 100 秒内。
-4. **轮换查询，防「死循环/假死」误判**：`wait_feedback` → `poll_feedback` → `check_pending_instructions` 交替调用，**严禁连续 3 次以上调用同一个工具**，否则会被 Cursor 当作空转强制中断，用户回复就落在被丢下的会话里。
+3. **`wait_feedback` 不要传 `wait_seconds`，直接调用**（默认一次挂 20 分钟，`MCP_MAX_WAIT_SECONDS` 可调，上限 3300；传的值比 `MCP_MIN_WAIT_SECONDS` 小会被服务端抬上去）。2026-11 在 Cursor 里的实测：单次工具调用有 120 秒空闲超时（`-32001`），只有带 `progressToken` 的 progress 通知能续命，ping 不行；单次调用总时长另有上限（跟 `mcp.json` 的 `timeout` 挂钩，300 秒配置下约 284 秒时被重发），所以 `mcp.json` 的 `timeout` 要设成 `3600000`。服务端会自动发 progress 心跳；若客户端没给 `progressToken`，会自动把本次等待缩短到 100 秒内。
+4. **返回 `waiting` 是正常的，立刻再调一次 `wait_feedback`，不要写最终回答**：真正让对话提前结束的不是 Cursor 超时，而是模型自己在 `waiting` 之后收尾。一次挂得越久，模型被迫做决定的次数越少（1 小时只有 3 次）。兜底：`hooks/stop-hook.js`（Cursor 的 `stop` 钩子）在 AI 提前结束、网页对话却还在等时，会用 `followup_message` 把 AI 叫回来继续等。
 5. **会话 `timed_out` 后**用 `collect_feedback` 开新会话继续，不要就此结束。
 6. **每轮对话开始**先 `check_pending_instructions`，并 `poll_feedback` 上一个会话，防止漏掉迟到的回复。
 

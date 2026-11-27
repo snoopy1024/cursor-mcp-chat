@@ -11,18 +11,56 @@
 import { randomUUID } from 'crypto';
 import { PendingInstructionStore } from '../../utils/pending-instruction-store.js';
 import { ThreadStore, publicMessage, deriveTitle } from './thread-store.js';
+/** 标题最长字数（和 ThreadStore.create 的截断保持一致） */
+export const MAX_TITLE_LENGTH = 60;
+const NO_CLOCK = { deadlineOf: () => undefined, touch: () => undefined };
 export class HubService {
     emit;
     processKey;
+    clock;
     /** 本进程最近使用的线程：AI 续等（work_summary 为 "."）且没带标题时归到它 */
     lastThreadId;
-    constructor(emit, processKey) {
+    constructor(emit, processKey, clock = NO_CLOCK) {
         this.emit = emit;
         this.processKey = processKey;
+        this.clock = clock;
+    }
+    /** 等你回复的线程附上熔断时刻，页面据此显示剩余 mm:ss */
+    view(meta) {
+        if (meta.status !== 'waiting')
+            return meta;
+        const deadlineAt = this.clock.deadlineOf(meta.id);
+        return deadlineAt === undefined ? meta : { ...meta, deadlineAt };
+    }
+    list() {
+        return ThreadStore.list().map((t) => this.view(t));
     }
     pushThread(meta) {
         if (meta)
-            this.emit('hub:thread', meta);
+            this.emit('hub:thread', this.view(meta));
+    }
+    /** 用户在这个对话里有操作，熔断时刻往后推了：只推时刻，不刷整条线程信息 */
+    pushDeadline(threadId) {
+        const meta = ThreadStore.get(threadId);
+        if (!meta || meta.status !== 'waiting')
+            return;
+        const deadlineAt = this.clock.deadlineOf(threadId);
+        if (deadlineAt !== undefined)
+            this.emit('hub:deadline', { id: threadId, deadlineAt });
+    }
+    /** 用户在聊天页里改标题。返回新的线程信息；标题为空/对话不存在返回 undefined */
+    renameThread(threadId, rawTitle) {
+        const title = (rawTitle || '').replace(/\s+/g, ' ').trim().slice(0, MAX_TITLE_LENGTH);
+        const thread = ThreadStore.get(threadId);
+        if (!title || !thread)
+            return undefined;
+        const patch = { title, userRenamed: true };
+        // 原来的标题就是 AI 传的 title：留一份，AI 之后还用它汇报时才能归到这个对话
+        if (!thread.aiTitle && thread.titleSource === 'ai')
+            patch.aiTitle = thread.title;
+        const meta = ThreadStore.update(threadId, patch);
+        this.pushThread(meta);
+        return meta;
     }
     pushMessage(threadId, message) {
         this.emit('hub:message', { threadId, message: publicMessage(threadId, message) });
@@ -66,6 +104,9 @@ export class HubService {
             const msg = ThreadStore.append(thread.id, { role: 'ai', kind: 'report', text, sessionId: p.sessionId });
             this.pushMessage(thread.id, msg);
         }
+        // 新汇报弹出页面的这一刻起，这个对话重新计 1 小时；续等（"."）不重置
+        if (!p.standby)
+            this.clock.touch(thread.id);
         const meta = ThreadStore.update(thread.id, {
             status: 'waiting',
             statusSince: Date.now(),
@@ -83,7 +124,8 @@ export class HubService {
             patch.conversationId = info.conversationId;
         if (info.title && !thread.aiTitle)
             patch.aiTitle = info.title;
-        if (info.chatName && thread.title !== info.chatName) {
+        // 用户手动改过标题的，不再跟着 Cursor 里的对话名走
+        if (info.chatName && !thread.userRenamed && thread.title !== info.chatName) {
             patch.title = info.chatName;
             patch.titleSource = 'cursor';
             if (!thread.aiTitle && !patch.aiTitle && thread.titleSource === 'ai')
@@ -112,6 +154,18 @@ export class HubService {
             waitingSessionId: undefined,
         });
         this.pushThread(meta);
+    }
+    /**
+     * AI 通过 wait_feedback / poll_feedback 真正拿到了这个会话里用户的回复：做个标记。
+     * 没有这个标记的回复，说明 AI 在拿到之前就结束了本轮，Cursor 的 stop 钩子据此叫它回来取（见 hooks/resume-decision.ts）。
+     */
+    recordReplyDelivered(threadId, sessionId) {
+        const reply = ThreadStore.messages(threadId)
+            .reverse()
+            .find((m) => m.role === 'user' && m.kind === 'reply' && m.sessionId === sessionId);
+        if (!reply || reply.delivered)
+            return;
+        ThreadStore.patchMessage(threadId, reply.id, { delivered: true });
     }
     /**
      * 用户发出一条排队指令：写进队列（AI 之后取走）+ 在聊天里记一个气泡。

@@ -2,9 +2,11 @@
 // AI 在等你 -> 直接回复；
 // AI 工作中 -> Enter 先放进上方的“待发送区”，点卡片的 ↑（或 ⌘/Ctrl+Enter）才发出，
 //              发出的指令 AI 调用下一个工具时就会收到
+// 直接发出的消息会先在聊天里显示“发送中”气泡，服务端确认后变成正式消息，失败则标红并可重试（见 core/outbox.js）
 import { store, activeThread } from '../core/state.js';
 import { bus } from '../core/bus.js';
 import { api } from '../core/api.js';
+import { outbox } from '../core/outbox.js';
 import { staged } from '../core/staged.js';
 import { urlToImageData } from '../core/image-data.js';
 import { MAX_IMAGES } from '../core/limits.js';
@@ -17,6 +19,8 @@ import { toast } from './toast.js';
 const DRAFT_PREFIX = 'cf_draft_';
 const END_TEXT = '好的，本次对话到此结束，谢谢。请不要再调用反馈工具。';
 const END_QUEUE_TEXT = '用户希望结束本次对话：请在当前任务做完后收尾，不要再调用反馈工具。';
+const ACK_TIMEOUT_MS = 20000; // 回复发出后这么久还没收到服务端确认，就当发送失败
+const NO_CONNECTION = '连接中断，请等待重连后重试';
 
 export function mountComposer(root, ctx) {
   const previews = h('div', { class: 'cp-previews hidden' });
@@ -35,9 +39,11 @@ export function mountComposer(root, ctx) {
 
   root.append(h('div', { class: 'cp' }, h('div', { class: 'cp-inner' }, chips, stagingRoot, boxEl, hint)), fileInput, dropOverlay);
 
-  let busy = false;
-  let uploading = false; // 正在把图片传到服务器（加入待发送区 / 直接排队发出时）
-  let inflightStaged = null; // 正在以“回复”方式发出的待发送卡片：{ threadId, id }
+  let busy = false; // 有一条回复正在发给服务端（等确认）
+  let uploading = false; // 正在把图片传到服务器（加入待发送区时）
+  let ackTimer = 0;
+  // 正在等服务端确认的回复：{ outboxId }（直接发的）或 { staged: true, threadId, id }（待发送卡片）
+  let inflight = null;
   const queueingIds = new Set(); // 正在排队发出（等服务端返回）的待发送卡片
   const lastSent = {}; // threadId -> 上一条发送的文字，用 ↑ 召回
 
@@ -45,14 +51,11 @@ export function mountComposer(root, ctx) {
   const stagingUi = mountStaging(stagingRoot, {
     onSend: (item) => deliverStaged(item),
     getMode: () => mode(),
-    isBusy: (id) => inflightStaged?.id === id || queueingIds.has(id),
+    isBusy: (id) => (inflight?.staged && inflight.id === id) || queueingIds.has(id),
   });
 
-  function mode() {
-    const t = activeThread();
-    if (!t) return 'none';
-    return t.status === 'waiting' && t.waitingSessionId ? 'reply' : 'queue';
-  }
+  const modeOf = (t) => (!t ? 'none' : t.status === 'waiting' && t.waitingSessionId ? 'reply' : 'queue');
+  const mode = () => modeOf(activeThread());
 
   function sync() {
     const m = mode();
@@ -109,33 +112,54 @@ export function mountComposer(root, ctx) {
     sync();
   }
 
-  async function send(opts = {}) {
+  // 直接发出：先在聊天里放一个“发送中”气泡并清空输入框，再真正发送；
+  // 成功 -> 服务端推回正式消息，气泡自动消失；失败 -> 气泡标红，点「重试」再发
+  // opts.text：快捷语（继续/结束）只发这句话，不带输入框里的内容，也不动输入框
+  function send(opts = {}) {
     const t = activeThread();
-    const m = mode();
-    if (!t || m === 'none' || busy || uploading) return;
+    if (!t || mode() === 'none' || busy || uploading) return;
 
+    const own = opts.text === undefined;
     const text = (opts.text ?? ta.value).trim();
-    const images = attachments.list();
+    const images = own ? attachments.list() : [];
     if (!text && !images.length) return;
 
-    if (m === 'reply') {
+    const job = { threadId: t.id, text, images, end: !!opts.end };
+    const item = outbox.add(t.id, {
+      text,
+      images: images.map(({ name, data }) => ({ name, url: data })),
+      retry: () => deliver(job),
+    });
+    job.id = item.id;
+    lastSent[t.id] = text;
+    if (own) clearInput();
+    deliver(job);
+  }
+
+  async function deliver(job) {
+    const t = store.get('threads').find((x) => x.id === job.threadId);
+    if (!t) return outbox.fail(job.id, '对话已不存在');
+    outbox.sending(job.id);
+
+    // AI 在等你：走 websocket，等服务端确认
+    if (modeOf(t) === 'reply') {
+      if (busy) return outbox.fail(job.id, '上一条还在发送，请稍后重试');
       busy = true;
+      inflight = { outboxId: job.id };
       sync();
-      lastSent[t.id] = text;
-      ctx.sendReply({ threadId: t.id, sessionId: t.waitingSessionId, text, images, end: !!opts.end });
-      return; // 等服务端确认后在 reply:ack 里清空
+      const sent = ctx.sendReply({ threadId: t.id, sessionId: t.waitingSessionId, text: job.text, images: job.images, end: job.end });
+      if (!sent) return onReplyError(NO_CONNECTION);
+      armAckTimer();
+      return;
     }
 
-    // 排队直接发出：快捷语（继续/结束）不带输入框里的图片；有图片先上传
-    const own = opts.text === undefined;
-    const refs = own ? await uploadAttachments(t.id, images) : [];
-    if (refs === null) return;
+    // AI 工作中 / 已结束：先把图片传到服务器，再作为排队指令发出
     try {
-      await api.queue(t.id, text, refs);
-      lastSent[t.id] = text;
-      if (own) clearInput();
+      if (job.images.length && !job.refs) job.refs = await api.uploadImages(job.threadId, job.images);
+      await api.queue(job.threadId, job.text, job.refs ?? []);
+      outbox.remove(job.id);
     } catch (e) {
-      toast(e.message, 'error');
+      outbox.fail(job.id, e.message || '发送失败');
     }
   }
 
@@ -194,10 +218,12 @@ export function mountComposer(root, ctx) {
         // 回复走 websocket，要带图片本体：把卡片里的图片从服务器读回来
         const images = await Promise.all(item.images.map(urlToImageData));
         busy = true;
-        inflightStaged = { threadId, id: item.id };
+        inflight = { staged: true, threadId, id: item.id };
         lastSent[threadId] = item.text;
         // 服务端确认后在 reply:ack 里把这张卡片移出待发送区；输入框里的草稿不动
-        ctx.sendReply({ threadId, sessionId: t.waitingSessionId, text: item.text, images, end: false });
+        const sent = ctx.sendReply({ threadId, sessionId: t.waitingSessionId, text: item.text, images, end: false });
+        if (!sent) return onReplyError(NO_CONNECTION);
+        armAckTimer();
         return;
       }
       await api.queue(threadId, item.text, item.images);
@@ -211,24 +237,38 @@ export function mountComposer(root, ctx) {
     }
   }
 
-  bus.on('reply:ack', () => {
+  // 回复有结果了（确认 / 失败 / 超时）：收尾 + 更新对应的气泡或待发送卡片
+  function finishReply(error) {
+    clearTimeout(ackTimer);
     busy = false;
-    if (inflightStaged) {
-      const { threadId, id } = inflightStaged;
-      inflightStaged = null;
-      staged.remove(threadId, id);
-      sync();
-      return;
+    const cur = inflight;
+    inflight = null;
+    if (cur?.outboxId) {
+      if (error) outbox.fail(cur.outboxId, error);
+      else outbox.remove(cur.outboxId);
+    } else if (cur?.staged && !error) {
+      staged.remove(cur.threadId, cur.id);
     }
-    clearInput();
-    ta.focus();
-  });
-  bus.on('reply:error', (msg) => {
-    busy = false;
-    inflightStaged = null;
     sync();
-    toast(msg || '发送失败', 'error');
+    return cur;
+  }
+
+  function onReplyError(msg) {
+    const cur = finishReply(msg || '发送失败');
+    if (!cur?.outboxId) toast(msg || '发送失败', 'error'); // 气泡上已经写了原因的，就不再弹提示
+  }
+
+  // 发出后迟迟没有确认：不能让用户一直看着“发送中”
+  function armAckTimer() {
+    clearTimeout(ackTimer);
+    ackTimer = setTimeout(() => onReplyError('服务器没有响应，请重试'), ACK_TIMEOUT_MS);
+  }
+
+  bus.on('reply:ack', () => {
+    const cur = finishReply();
+    if (!cur?.staged) ta.focus();
   });
+  bus.on('reply:error', onReplyError);
 
   // 按钮/Enter：AI 在等你 -> 直接回复；AI 工作中 -> 先放进待发送区
   const submit = () => (mode() === 'queue' ? stage() : send());

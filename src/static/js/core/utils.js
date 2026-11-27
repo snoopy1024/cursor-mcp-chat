@@ -47,13 +47,19 @@ export function fmtRelative(ts) {
   return `${d.getMonth() + 1}/${d.getDate()}`;
 }
 
-/** 毫秒 -> mm:ss 或 h:mm:ss */
-export function fmtDuration(ms) {
+/** 用时：47 秒 / 1 分 05 秒 / 2 小时 03 分 */
+export function fmtElapsed(ms) {
   const total = Math.max(0, Math.floor(ms / 1000));
-  const hh = Math.floor(total / 3600);
-  const mm = Math.floor((total % 3600) / 60);
-  const ss = total % 60;
-  return hh ? `${hh}:${pad(mm)}:${pad(ss)}` : `${pad(mm)}:${pad(ss)}`;
+  if (total < 60) return `${total} 秒`;
+  const minutes = Math.floor(total / 60);
+  if (total < 3600) return `${minutes} 分 ${pad(total % 60)} 秒`;
+  return `${Math.floor(minutes / 60)} 小时 ${pad(minutes % 60)} 分`;
+}
+
+/** 倒计时：毫秒 -> 剩余分:秒（最长 60:00，不显示小时）；已到点显示 00:00 */
+export function fmtCountdown(ms) {
+  const total = Math.max(0, Math.ceil(ms / 1000));
+  return `${pad(Math.floor(total / 60))}:${pad(total % 60)}`;
 }
 
 export async function copyText(text) {

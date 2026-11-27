@@ -1,0 +1,18 @@
+/* 浮动二级菜单（对话「⋯」菜单） */
+.menu {
+  position: fixed; z-index: 60;
+  min-width: 180px; padding: 6px;
+  background: var(--composer-bg);
+  border: 1px solid var(--border-soft);
+  border-radius: 16px;
+  box-shadow: var(--shadow);
+}
+.menu-item {
+  display: flex; align-items: center; gap: 12px;
+  width: 100%; height: 40px; padding: 0 12px;
+  border: none; border-radius: 10px;
+  background: transparent; color: var(--text);
+  font: inherit; font-size: 14.5px; text-align: left; cursor: pointer;
+}
+.menu-item:hover, .menu-item:focus-visible { background: var(--hover); outline: none; }
+.menu-item.danger { color: var(--danger); }

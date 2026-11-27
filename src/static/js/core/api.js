@@ -15,6 +15,13 @@ export const api = {
   threads: () => request('/api/threads').then((d) => d.threads),
   messages: (id) => request(`/api/threads/${enc(id)}/messages`).then((d) => d.messages),
   remove: (id) => request(`/api/threads/${enc(id)}`, { method: 'DELETE' }),
+  /** 改标题，返回更新后的线程信息 */
+  rename: (id, title) =>
+    request(`/api/threads/${enc(id)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title }),
+    }).then((d) => d.thread),
   /** 先上传图片（压缩/校验后存服务器），返回文件引用 [{ file, name, type, size, url }] */
   uploadImages: (id, images) =>
     request(`/api/threads/${enc(id)}/images`, {

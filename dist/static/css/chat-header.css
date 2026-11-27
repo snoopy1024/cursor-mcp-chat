@@ -29,9 +29,6 @@
 .chip i { width: 7px; height: 7px; border-radius: 50%; background: var(--text-faint); }
 .chip.waiting { color: var(--ok); }
 .chip.waiting i { background: var(--ok); animation: pulse 1.8s infinite; }
-.chip.working { color: var(--text-dim); }
-.chip.working i { background: var(--info); animation: blink 1.2s infinite; }
-@keyframes blink { 50% { opacity: 0.25; } }
 @keyframes pulse {
   0% { box-shadow: 0 0 0 0 rgba(78, 201, 176, 0.6); }
   70% { box-shadow: 0 0 0 7px rgba(78, 201, 176, 0); }

@@ -15,6 +15,7 @@ export declare class MCPServer {
     private heartbeatFailures;
     private httpSessions;
     private transportMode;
+    private waitProgress;
     constructor(config: Config);
     /**
      * 创建一个完整的 McpServer 实例（含工具注册和日志处理）
