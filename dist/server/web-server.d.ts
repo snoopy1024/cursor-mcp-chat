@@ -80,7 +80,7 @@ export declare class WebServer {
     onInstructionsConsumed(items: PendingInstruction[]): void;
     /** 会话已结束时收到聊天页的回复：存为排队指令 */
     private queueAsPending;
-    /** AI 以“续等”方式回来时，如果用户已排队了指令，直接作为结果送达 */
+    /** AI 新开会话（汇报或续等）时，如果用户已排队了指令，直接作为结果送达 */
     private completeSessionWithQueued;
     /** work_summary 只是 "." 之类的占位符：表示 AI 在续等，而不是发了一份新汇报 */
     private static isStandbySummary;

@@ -3,8 +3,6 @@ import { h, fmtTime, copyText } from '../core/utils.js';
 import { renderMarkdown } from '../core/markdown.js';
 import { openLightbox } from './lightbox.js';
 
-const COLLAPSE_PX = 1000; // AI 消息超过这个高度才折叠
-
 function copyButton(getText) {
   const btn = h('button', { type: 'button', text: '复制' });
   btn.addEventListener('click', async () => {
@@ -18,28 +16,13 @@ function copyButton(getText) {
 function buildAi(m) {
   const body = h('div', { class: 'md' });
   renderMarkdown(body, m.text);
-  const wrap = h('div', { class: 'collapsible' }, body);
-  const toggle = h('button', { class: 'collapse-toggle hidden', type: 'button', text: '展开全部' });
-  toggle.addEventListener('click', () => {
-    const collapsed = wrap.classList.toggle('is-collapsed');
-    toggle.textContent = collapsed ? '展开全部' : '收起';
-  });
 
-  const el = h(
+  return h(
     'div',
     { class: 'msg ai', dataset: { id: m.id } },
     h('div', { class: 'avatar', text: 'AI' }),
-    h('div', { class: 'msg-col' }, wrap, toggle, h('div', { class: 'msg-foot' }, h('span', { text: fmtTime(m.ts) }), copyButton(() => m.text)))
+    h('div', { class: 'msg-col' }, body, h('div', { class: 'msg-foot' }, h('span', { text: fmtTime(m.ts) }), copyButton(() => m.text)))
   );
-
-  // 等元素挂到页面上之后再量高度
-  requestAnimationFrame(() => {
-    if (body.scrollHeight > COLLAPSE_PX) {
-      wrap.classList.add('is-collapsed');
-      toggle.classList.remove('hidden');
-    }
-  });
-  return el;
 }
 
 function buildUser(m) {

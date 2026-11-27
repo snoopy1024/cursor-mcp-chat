@@ -54,18 +54,6 @@
 .tag.queued { color: var(--warn); border-color: rgba(229, 165, 75, 0.45); }
 .tag.delivered { color: var(--ok); border-color: rgba(78, 201, 176, 0.45); }
 
-.collapsible.is-collapsed { max-height: 460px; overflow: hidden; position: relative; }
-.collapsible.is-collapsed::after {
-  content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 90px;
-  background: linear-gradient(to bottom, transparent, var(--bg));
-  pointer-events: none;
-}
-.collapse-toggle {
-  margin-top: 6px; background: var(--bg-elev); border: 1px solid var(--border);
-  border-radius: 999px; padding: 3px 14px; font-size: 12.5px; color: var(--text-dim);
-}
-.collapse-toggle:hover { color: var(--text); }
-
 .msg.system { justify-content: center; margin: 12px 0; }
 .sys-pill {
   font-size: 12.5px; color: var(--text-faint);

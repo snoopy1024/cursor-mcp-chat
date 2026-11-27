@@ -840,11 +840,11 @@ export class WebServer {
     }
   }
 
-  /** AI 以“续等”方式回来时，如果用户已排队了指令，直接作为结果送达 */
+  /** AI 新开会话（汇报或续等）时，如果用户已排队了指令，直接作为结果送达 */
   private completeSessionWithQueued(sessionId: string, session: SessionData, taken: PendingInstruction[]): void {
     const now = Date.now();
     const text =
-      `用户在你等待期间排队了 ${taken.length} 条指令，请按顺序处理：\n` +
+      `用户提前排队了 ${taken.length} 条指令，请按顺序处理：\n` +
       taken.map((t, i) => `[#${i + 1}] ${t.content}`).join('\n');
     session.feedback = [{ text, images: [], timestamp: now, sessionId }];
     session.status = 'completed';
@@ -923,13 +923,12 @@ export class WebServer {
       return s;
     };
 
-    if (standby) {
-      // 用户在 AI 工作期间排过队的指令，直接随这次续等一起送达
-      const taken = PendingInstructionStore.consumeAll();
-      if (taken.length > 0) {
-        this.completeSessionWithQueued(sessionId, session, taken);
-        return snapshotNow();
-      }
+    // 用户在 AI 工作期间排过队的指令：无论是续等还是真汇报，都立即随这次会话送达。
+    // 只处理续等会漏掉一种情况——AI 刚检查完指令、还没发汇报时用户排了队，指令就会一直卡在“排队中”。
+    const taken = PendingInstructionStore.consumeAll();
+    if (taken.length > 0) {
+      this.completeSessionWithQueued(sessionId, session, taken);
+      return snapshotNow();
     }
 
     // 续等不需要再次弹出页面；浏览器打开失败不会阻塞 MCP 调用，失败状态仍可通过 wait/poll 读取。
