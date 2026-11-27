@@ -33,6 +33,16 @@ describe('stop 钩子：AI 结束本轮时要不要叫回来', () => {
       expect(out!.followup_message).toContain('不要传 wait_seconds');
     });
 
+    test('带 toolPrefix 时提示语里的工具名带上 MCP 名字；不带就只写工具名', () => {
+      const withPrefix = decideResume(input({ toolPrefix: 'cursor-mcp-chat' }))!.followup_message;
+      expect(withPrefix).toContain('cursor-mcp-chat.wait_feedback({ session_id: "sess-1" })');
+      expect(withPrefix).toContain('cursor-mcp-chat.collect_feedback');
+      const bare = decideResume(input())!.followup_message;
+      expect(bare).toContain('wait_feedback({ session_id: "sess-1" })');
+      expect(bare).not.toContain('.wait_feedback');
+      expect(bare).not.toContain('mcp-feedback-collector-stdio');
+    });
+
     test('等待已经超过熔断线：页面会宣布任务结束，不再叫回', () => {
       const thread = { id: 't1', status: 'waiting' as const, statusSince: NOW - 61 * MIN, waitingSessionId: 'sess-1' };
       expect(decideResume(input({ thread }))).toBeNull();

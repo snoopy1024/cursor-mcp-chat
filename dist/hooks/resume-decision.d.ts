@@ -18,6 +18,8 @@ export interface ResumeInput {
     replyGraceMs: number;
     /** 图片文件名 → 绝对路径，没有就返回 null */
     imagePath: (threadId: string, file: string) => string | null;
+    /** 提示语里工具名前面带的 MCP 名字（mcp.json 里的键），不带就只写工具名 */
+    toolPrefix?: string;
 }
 export interface ResumeOutput {
     followup_message: string;
@@ -26,4 +28,3 @@ export declare const DEFAULT_MAX_RESUMES = 6;
 export declare const DEFAULT_REPLY_GRACE_MS: number;
 /** 返回 null 表示不干预（放行结束）；否则返回要自动提交的后续消息 */
 export declare function decideResume(input: ResumeInput): ResumeOutput | null;
-//# sourceMappingURL=resume-decision.d.ts.map

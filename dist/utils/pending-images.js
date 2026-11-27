@@ -66,4 +66,3 @@ export function buildPendingToolContent(taken) {
     }
     return content;
 }
-//# sourceMappingURL=pending-images.js.map

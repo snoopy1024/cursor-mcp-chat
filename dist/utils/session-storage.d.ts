@@ -15,8 +15,6 @@ export interface SessionData {
     resultExpiresAt?: number;
     error?: string;
     waiters?: Array<() => void>;
-    resolve?: (feedback: FeedbackData[]) => void;
-    reject?: (error: Error) => void;
 }
 export declare class SessionStorage {
     private cleanupIntervalMs;
@@ -43,10 +41,6 @@ export declare class SessionStorage {
      */
     updateSession(sessionId: string, updates: Partial<SessionData>): boolean;
     /**
-     * 删除会话
-     */
-    deleteSession(sessionId: string): boolean;
-    /**
      * 获取所有活跃会话
      */
     getAllSessions(): Map<string, SessionData>;
@@ -55,7 +49,7 @@ export declare class SessionStorage {
      */
     getSessionCount(): number;
     /**
-     * 清理已经完成的结果，以及旧版没有 status 字段的遗留会话
+     * 清理已经完成的结果。会话的精确超时由 WebServer 定时器负责，这里不管进行中的会话。
      */
     cleanupExpiredSessions(): number;
     /**
@@ -70,13 +64,4 @@ export declare class SessionStorage {
      * 清理所有会话
      */
     clear(): void;
-    /**
-     * 获取会话统计信息
-     */
-    getStats(): {
-        totalSessions: number;
-        activeSessions: number;
-        expiredSessions: number;
-    };
 }
-//# sourceMappingURL=session-storage.d.ts.map

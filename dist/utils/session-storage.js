@@ -3,7 +3,6 @@
  * 提供内存存储和可选的持久化存储
  */
 import { logger } from './logger.js';
-import { MCPError } from '../types/index.js';
 export class SessionStorage {
     cleanupIntervalMs;
     sessions = new Map();
@@ -60,16 +59,6 @@ export class SessionStorage {
         return true;
     }
     /**
-     * 删除会话
-     */
-    deleteSession(sessionId) {
-        const deleted = this.sessions.delete(sessionId);
-        if (deleted) {
-            logger.debug(`会话已删除: ${sessionId}`);
-        }
-        return deleted;
-    }
-    /**
      * 获取所有活跃会话
      */
     getAllSessions() {
@@ -82,35 +71,13 @@ export class SessionStorage {
         return this.sessions.size;
     }
     /**
-     * 清理已经完成的结果，以及旧版没有 status 字段的遗留会话
+     * 清理已经完成的结果。会话的精确超时由 WebServer 定时器负责，这里不管进行中的会话。
      */
     cleanupExpiredSessions() {
         const now = Date.now();
         let cleanedCount = 0;
-        const GRACE_MS = 30000;
-        const RESULT_RETENTION_MS = 10 * 60 * 1000;
         for (const [sessionId, session] of this.sessions) {
-            const elapsed = now - session.startTime;
             if (session.resultExpiresAt && now >= session.resultExpiresAt) {
-                this.sessions.delete(sessionId);
-                cleanedCount++;
-                continue;
-            }
-            // 新版会话的精确超时由 WebServer 定时器负责，这里只清理已完成结果。
-            if (session.status)
-                continue;
-            // 兼容旧版会话：保留原有自动忙碌回复行为。
-            if (elapsed > session.timeout + GRACE_MS) {
-                logger.info(`遗留会话 ${sessionId} 超时，自动提交忙碌回复`);
-                if (session.resolve) {
-                    const busyFeedback = {
-                        text: '抱歉，由于我现在有点忙，所以没法给你回复，请你继续调用 mcp-feedback-collector，不要直接结束对话，直到我回复为止，谢谢！',
-                        images: [],
-                        timestamp: Date.now(),
-                        sessionId
-                    };
-                    session.resolve([busyFeedback]);
-                }
                 this.sessions.delete(sessionId);
                 cleanedCount++;
             }
@@ -142,7 +109,7 @@ export class SessionStorage {
      */
     clear() {
         // 通知所有会话关闭
-        for (const [sessionId, session] of this.sessions) {
+        for (const session of this.sessions.values()) {
             if (session.waiters?.length) {
                 const waiters = session.waiters.slice();
                 session.waiters.length = 0;
@@ -153,34 +120,8 @@ export class SessionStorage {
                     catch (_) { /* ignore shutdown waiter errors */ }
                 }
             }
-            if (session.reject) {
-                session.reject(new MCPError('Server is shutting down', 'SERVER_SHUTDOWN'));
-            }
         }
         this.sessions.clear();
         logger.info('所有会话已清理');
     }
-    /**
-     * 获取会话统计信息
-     */
-    getStats() {
-        const now = Date.now();
-        let activeSessions = 0;
-        let expiredSessions = 0;
-        for (const session of this.sessions.values()) {
-            const elapsed = now - session.startTime;
-            if (elapsed > session.timeout) {
-                expiredSessions++;
-            }
-            else {
-                activeSessions++;
-            }
-        }
-        return {
-            totalSessions: this.sessions.size,
-            activeSessions,
-            expiredSessions
-        };
-    }
 }
-//# sourceMappingURL=session-storage.js.map

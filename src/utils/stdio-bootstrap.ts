@@ -99,5 +99,4 @@ if (isStdioMcp) {
 }
 
 export const STDIO_BOOTSTRAP_ACTIVE = isStdioMcp;
-export const STDIO_DIAG_LOG_PATH = __diagLogPath;
 export { diagLog };

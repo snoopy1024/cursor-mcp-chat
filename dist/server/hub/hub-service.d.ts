@@ -120,4 +120,3 @@ export declare class HubService {
     removeThread(threadId: string): boolean;
 }
 export {};
-//# sourceMappingURL=hub-service.d.ts.map

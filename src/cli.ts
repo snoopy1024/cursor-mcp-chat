@@ -10,11 +10,11 @@
 import { STDIO_BOOTSTRAP_ACTIVE } from './utils/stdio-bootstrap.js';
 
 import { program } from 'commander';
-import fetch from 'node-fetch';
 import { getConfig, displayConfig } from './config/index.js';
 import { logger } from './utils/logger.js';
 import { MCPServer } from './server/mcp-server.js';
-import { MCPError } from './types/index.js';
+import { APP_NAME, DEFAULT_WEB_PORT, MCPError } from './types/index.js';
+import { SetupError, runSetup } from './setup/run-setup.js';
 import { VERSION } from './index.js';
 
 // 在最开始检测MCP模式并设置日志级别
@@ -43,7 +43,6 @@ function showWelcome(): void {
 async function startMCPServer(options: {
   port?: number;
   web?: boolean;
-  config?: string;
   debug?: boolean;
 }): Promise<void> {
   try {
@@ -115,8 +114,6 @@ async function healthCheck(): Promise<void> {
   try {
     const config = getConfig();
     console.log('配置验证通过');
-    console.log(`API端点: ${config.apiBaseUrl}`);
-    console.log(`API密钥: ${config.apiKey ? '已配置' : '未配置'}`);
     console.log(`Web端口: ${config.webPort}`);
     console.log(`超时时间: ${config.dialogTimeout}秒`);
     
@@ -137,8 +134,8 @@ async function healthCheck(): Promise<void> {
 
 // 配置CLI命令
 program
-  .name('mcp-feedback-collector')
-  .description('基于Node.js的MCP反馈收集器')
+  .name(APP_NAME)
+  .description('Cursor 专用的 MCP 反馈收集器')
   .version(VERSION);
 
 // 主命令 - 启动服务器
@@ -147,7 +144,6 @@ program
   .description('启动MCP反馈收集器')
   .option('-p, --port <number>', '指定Web服务器端口', parseInt)
   .option('-w, --web', '仅启动Web模式（不启动MCP服务器）')
-  .option('-c, --config <path>', '指定配置文件路径')
   .option('-d, --debug', '启用调试模式（显示详细的MCP通信日志）')
   .option('--mcp-mode', '强制启用MCP模式（用于调试）')
   .action(startMCPServer);
@@ -215,6 +211,45 @@ program
 
     } catch (error) {
       logger.error('性能监控失败:', error);
+      process.exit(1);
+    }
+  });
+
+// 一键接入 Cursor：写 mcp.json / hooks.json（可选生成规则文件）
+program
+  .command('setup')
+  .description('一键配置 Cursor：写入 ~/.cursor 下的 mcp.json 和 hooks.json（改之前会备份）')
+  .option('--port <number>', `聊天页端口（默认 ${DEFAULT_WEB_PORT}）`, (v) => parseInt(v, 10))
+  .option('--rule', '同时在当前目录生成 .cursor/rules 规则文件（让 AI 每次都走聊天页）')
+  .option('--remove', '撤销 setup 写入的配置')
+  .option('--dry-run', '只显示结果，不写任何文件')
+  .option('--cursor-dir <path>', 'Cursor 配置目录（默认 ~/.cursor）')
+  .action((options) => {
+    try {
+      const changes = runSetup({
+        ...(options.port ? { port: options.port } : {}),
+        ...(options.cursorDir ? { cursorDir: options.cursorDir } : {}),
+        ...(options.rule ? { ruleDir: process.cwd() } : {}),
+        remove: !!options.remove,
+        dryRun: !!options.dryRun
+      });
+      const label: Record<string, string> = { created: '新建', updated: '更新', unchanged: '没有变化', removed: '已移除', skipped: '跳过' };
+      console.log(options.remove ? '已撤销本应用在 Cursor 里的配置：' : '已配置 Cursor：');
+      for (const c of changes) {
+        console.log(`  ${label[c.status] ?? c.status}  ${c.file}${c.note ? '  ' + c.note : ''}`);
+        if (c.backup) console.log(`        原文件已备份：${c.backup}`);
+      }
+      if (!options.remove) {
+        console.log('\n下一步：');
+        console.log('  1. 完全退出并重新打开 Cursor（或在 Settings → MCP 里刷新）');
+        if (!options.rule) {
+          console.log('  2. 让 AI 用起来：在你的项目目录运行 `' + APP_NAME + ' setup --rule` 生成规则文件，');
+          console.log('     或把规则贴到 Cursor Settings → Rules（规则全文见 README）');
+        }
+        console.log(`  ${options.rule ? 2 : 3}. 聊天页：http://localhost:${options.port || DEFAULT_WEB_PORT}`);
+      }
+    } catch (error) {
+      console.error(error instanceof SetupError ? error.message : `配置失败: ${(error as Error).message}`);
       process.exit(1);
     }
   });

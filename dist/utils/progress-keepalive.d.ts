@@ -27,4 +27,3 @@ export declare function safeWaitSeconds(extra: ToolExtra, requestedSeconds: numb
  */
 export declare function startProgressKeepalive(extra: ToolExtra, totalSeconds: number, message: string, intervalMs?: number): () => void;
 export {};
-//# sourceMappingURL=progress-keepalive.d.ts.map

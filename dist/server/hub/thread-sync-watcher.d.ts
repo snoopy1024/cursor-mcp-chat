@@ -19,4 +19,3 @@ export declare class ThreadSyncWatcher {
     /** 单次检查（公开给测试） */
     tick(): void;
 }
-//# sourceMappingURL=thread-sync-watcher.d.ts.map

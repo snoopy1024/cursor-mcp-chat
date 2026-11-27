@@ -3,6 +3,7 @@
  */
 import fs from 'fs';
 import path from 'path';
+import { APP_NAME } from '../types/index.js';
 // 日志级别优先级
 const LOG_LEVELS = {
     error: 0,
@@ -87,22 +88,10 @@ class Logger {
         this.mcpLogLevel = level;
     }
     /**
-     * 获取MCP日志级别
-     */
-    getMCPLogLevel() {
-        return this.mcpLogLevel;
-    }
-    /**
      * 设置MCP日志回调函数
      */
     setMCPLogCallback(callback) {
         this.mcpLogCallback = callback;
-    }
-    /**
-     * 清除MCP日志回调函数
-     */
-    clearMCPLogCallback() {
-        this.mcpLogCallback = undefined;
     }
     /**
      * 启用文件日志记录
@@ -155,7 +144,7 @@ class Logger {
         }
         const mcpMessage = {
             level,
-            logger: 'mcp-feedback-collector',
+            logger: APP_NAME,
             data: data !== undefined ? data : message
         };
         try {
@@ -291,24 +280,6 @@ class Logger {
         this.sendMCPLog('notice', message, data);
     }
     /**
-     * 发送MCP警告级别日志
-     */
-    mcpWarning(message, data) {
-        this.sendMCPLog('warning', message, data);
-    }
-    /**
-     * 发送MCP错误级别日志
-     */
-    mcpError(message, data) {
-        this.sendMCPLog('error', message, data);
-    }
-    /**
-     * 发送MCP关键级别日志
-     */
-    mcpCritical(message, data) {
-        this.sendMCPLog('critical', message, data);
-    }
-    /**
      * 发送服务器启动信息到MCP客户端
      */
     mcpServerStarted(port, url) {
@@ -346,17 +317,6 @@ class Logger {
             });
         }
     }
-    /**
-     * 发送工具调用开始信息到MCP客户端
-     */
-    mcpToolCallStarted(toolName, params) {
-        this.mcpNotice(`MCP工具调用: ${toolName}`, {
-            tool: toolName,
-            parameters: params,
-            timestamp: new Date().toISOString()
-        });
-    }
 }
 // 创建全局日志实例
 export const logger = new Logger();
-//# sourceMappingURL=logger.js.map

@@ -20,4 +20,3 @@ export declare const ConversationClaims: {
     /** 取走一个认领（取走即删除，同一个认领只会被一次调用用掉） */
     take(key: string): ConversationClaim | undefined;
 };
-//# sourceMappingURL=conversation-claims.d.ts.map

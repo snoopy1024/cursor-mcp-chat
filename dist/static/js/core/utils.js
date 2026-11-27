@@ -37,16 +37,6 @@ export function fmtDay(ts) {
   return `${d.getMonth() + 1}月${d.getDate()}日`;
 }
 
-export function fmtRelative(ts) {
-  if (!ts) return '';
-  const s = Math.max(0, Math.floor((Date.now() - ts) / 1000));
-  if (s < 45) return '刚刚';
-  if (s < 3600) return `${Math.max(1, Math.round(s / 60))} 分钟前`;
-  if (dayKey(ts) === dayKey(Date.now())) return fmtTime(ts);
-  const d = new Date(ts);
-  return `${d.getMonth() + 1}/${d.getDate()}`;
-}
-
 /** 用时：47 秒 / 1 分 05 秒 / 2 小时 03 分 */
 export function fmtElapsed(ms) {
   const total = Math.max(0, Math.floor(ms / 1000));
@@ -82,10 +72,3 @@ export async function copyText(text) {
   }
 }
 
-export function debounce(fn, ms) {
-  let t;
-  return (...a) => {
-    clearTimeout(t);
-    t = setTimeout(() => fn(...a), ms);
-  };
-}

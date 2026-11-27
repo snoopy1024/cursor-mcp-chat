@@ -9,11 +9,10 @@ import helmet from 'helmet';
 import compression from 'compression';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { MCPError } from '../types/index.js';
+import { APP_NAME, MCPError } from '../types/index.js';
 import { logger } from '../utils/logger.js';
 import { PortManager } from '../utils/port-manager.js';
 import { ImageProcessor } from '../utils/image-processor.js';
-import { ImageToTextService } from '../utils/image-to-text-service.js';
 import { performanceMonitor } from '../utils/performance-monitor.js';
 import { SessionStorage } from '../utils/session-storage.js';
 import { PendingInstructionStore } from '../utils/pending-instruction-store.js';
@@ -43,14 +42,11 @@ export class WebServer {
     isServerRunning = false;
     portManager;
     imageProcessor;
-    imageToTextService;
     sessionStorage;
     mcpHttpHandler = null;
     // 服务端权威超时：每个会话一个精确定时器（不受浏览器后台节流影响），
     // 连续超时熔断计数也在服务端做（页面刷新不丢）。
     sessionTimers = new Map();
-    consecutiveTimeouts = 0;
-    static MAX_CONSECUTIVE_TIMEOUTS = 30; // 仅用于旧页面展示，真正的熔断看 FUSE_IDLE_MS
     static RESULT_RETENTION_MS = 10 * 60 * 1000;
     // 有页面在线时，会话到期会静默续期；单个会话最长续期到这个上限，之后才自动待机。
     // 默认 2 小时：必须比熔断线（1 小时）长，否则页面开着也会在半小时就把 AI 叫醒，对话白白多出一次收尾的机会。
@@ -92,7 +88,6 @@ export class WebServer {
             maxWidth: 2048,
             maxHeight: 2048
         });
-        this.imageToTextService = new ImageToTextService(config);
         this.sessionStorage = new SessionStorage();
         // 创建Express应用
         this.app = express();
@@ -245,27 +240,6 @@ export class WebServer {
         this.app.get('/', (req, res) => {
             res.sendFile('index.html', { root: staticPath });
         });
-        // API配置路由
-        this.app.get('/api/config', (req, res) => {
-            const enableChat = this.config.enableChat !== false; // 默认启用
-            const chatConfig = {
-                // 没启用聊天就不要把 key 暴露给浏览器
-                api_key: enableChat ? this.config.apiKey || null : null,
-                api_base_url: this.config.apiBaseUrl || 'https://api.openai.com/v1',
-                model: this.config.defaultModel || 'gpt-4o-mini',
-                enable_chat: enableChat,
-                max_file_size: this.config.maxFileSize,
-                temperature: 0.7,
-                max_tokens: 2000
-            };
-            logger.info('返回聊天配置:', {
-                hasApiKey: !!chatConfig.api_key,
-                apiBaseUrl: chatConfig.api_base_url,
-                model: chatConfig.model,
-                enableChat: chatConfig.enable_chat
-            });
-            res.json(chatConfig);
-        });
         // 测试会话创建路由
         this.app.post('/api/test-session', async (req, res) => {
             const { work_summary, timeout_seconds = 300, title } = req.body;
@@ -292,6 +266,7 @@ export class WebServer {
         // 版本信息API
         this.app.get('/api/version', (req, res) => {
             res.json({
+                app: APP_NAME,
                 version: VERSION,
                 timestamp: new Date().toISOString()
             });
@@ -300,6 +275,7 @@ export class WebServer {
         this.app.get('/health', (req, res) => {
             res.json({
                 status: 'healthy',
+                app: APP_NAME,
                 timestamp: new Date().toISOString(),
                 version: VERSION,
                 uptime: process.uptime(),
@@ -316,104 +292,6 @@ export class WebServer {
         this.app.get('/api/performance-report', (req, res) => {
             const report = performanceMonitor.getFormattedReport();
             res.type('text/plain').send(report);
-        });
-        // ========== 临时指令（pending instructions）======================
-        // 用户可以在 Web UI 上插入“临时任务”，agent 在 collect_feedback 之前会先取走。
-        // 设计：FIFO + 取出即删 + 历史保留 24h
-        // ===============================================================
-        // 列出当前 pending（仅供 UI 展示）
-        this.app.get('/api/pending-instructions', (req, res) => {
-            try {
-                res.json({ success: true, instructions: PendingInstructionStore.list() });
-            }
-            catch (e) {
-                res.status(500).json({ success: false, error: e.message });
-            }
-        });
-        // 列出最近 24h 已被消费的（用户回查 agent 是否真的做了）
-        this.app.get('/api/pending-instructions/history', (req, res) => {
-            try {
-                res.json({ success: true, history: PendingInstructionStore.history() });
-            }
-            catch (e) {
-                res.status(500).json({ success: false, error: e.message });
-            }
-        });
-        // 添加一条临时指令
-        this.app.post('/api/pending-instructions', (req, res) => {
-            try {
-                const { content } = req.body || {};
-                if (!content || typeof content !== 'string' || !content.trim()) {
-                    res.status(400).json({ success: false, error: 'content is required' });
-                    return;
-                }
-                const inst = PendingInstructionStore.add(content);
-                logger.info(`新临时指令插入: id=${inst.id} len=${inst.content.length}`);
-                res.json({
-                    success: true,
-                    instruction: inst,
-                    pendingCount: PendingInstructionStore.list().length,
-                });
-            }
-            catch (e) {
-                res.status(500).json({ success: false, error: e.message });
-            }
-        });
-        // 取消一条 pending（用户插错了想删）
-        this.app.delete('/api/pending-instructions/:id', (req, res) => {
-            try {
-                const ok = PendingInstructionStore.cancel(req.params.id);
-                res.json({ success: ok });
-            }
-            catch (e) {
-                res.status(500).json({ success: false, error: e.message });
-            }
-        });
-        // 一键清空 pending（不动 history）
-        this.app.delete('/api/pending-instructions', (req, res) => {
-            try {
-                const n = PendingInstructionStore.clearPending();
-                res.json({ success: true, cleared: n });
-            }
-            catch (e) {
-                res.status(500).json({ success: false, error: e.message });
-            }
-        });
-        // 图片转文字API
-        this.app.post('/api/convert-images', async (req, res) => {
-            try {
-                const { images } = req.body;
-                if (!images || !Array.isArray(images) || images.length === 0) {
-                    res.status(400).json({
-                        success: false,
-                        error: '请提供要转换的图片数据'
-                    });
-                    return;
-                }
-                // 检查功能是否启用
-                if (!this.imageToTextService.isEnabled()) {
-                    res.status(400).json({
-                        success: false,
-                        error: '图片转文字功能未启用或API密钥未配置'
-                    });
-                    return;
-                }
-                logger.info(`开始转换 ${images.length} 张图片为文字`);
-                // 批量转换图片
-                const descriptions = await this.imageToTextService.convertMultipleImages(images);
-                logger.info(`图片转文字完成，共转换 ${descriptions.length} 张图片`);
-                res.json({
-                    success: true,
-                    descriptions
-                });
-            }
-            catch (error) {
-                logger.error('图片转文字API错误:', error);
-                res.status(500).json({
-                    success: false,
-                    error: error instanceof Error ? error.message : '图片转文字处理失败'
-                });
-            }
         });
         // MCP Streamable HTTP 端点（Cursor 通过 url 模式连接时使用）
         // 注意：此路由必须在所有 body-parser 之后、错误处理之前
@@ -452,12 +330,6 @@ export class WebServer {
         logger.info('MCP HTTP /mcp 路由已注入');
     }
     /**
-     * 解绑 MCP HTTP transport
-     */
-    detachMcpTransport() {
-        this.mcpHttpHandler = null;
-    }
-    /**
      * 设置Socket.IO事件处理
      */
     setupSocketHandlers() {
@@ -466,113 +338,8 @@ export class WebServer {
             logger.info(`新的WebSocket连接: ${socket.id}`);
             // 记录WebSocket连接
             performanceMonitor.recordWebSocketConnection();
-            // 测试消息处理
-            socket.on('test_message', (data) => {
-                logger.socket('test_message', socket.id, data);
-                socket.emit('test_response', { message: 'Test message received!', timestamp: Date.now() });
-            });
-            // 处理会话请求（固定URL模式）
-            socket.on('request_session', () => {
-                logger.socket('request_session', socket.id);
-                // 查找最新的活跃会话
-                const activeSessions = this.sessionStorage.getAllSessions();
-                let latestSession = null;
-                for (const [sessionId, session] of activeSessions) {
-                    if (session.status && session.status !== 'waiting')
-                        continue;
-                    if (!latestSession || session.startTime > latestSession.session.startTime) {
-                        latestSession = { sessionId, session };
-                    }
-                }
-                if (latestSession) {
-                    // 有活跃会话，分配给客户端
-                    // 计时锚点是 session.startTime（MCP 调用时刻），不是客户端接入时刻
-                    const elapsed = Date.now() - latestSession.session.startTime;
-                    const remaining = Math.max(5000, latestSession.session.timeout - elapsed);
-                    logger.info(`为客户端 ${socket.id} 分配会话: ${latestSession.sessionId}，剩余 ${Math.round(remaining / 1000)}s (已过 ${Math.round(elapsed / 1000)}s)`);
-                    socket.emit('session_assigned', {
-                        session_id: latestSession.sessionId,
-                        work_summary: latestSession.session.workSummary,
-                        timeout: remaining, // 剩余时间（毫秒）
-                        total_timeout: latestSession.session.timeout, // 原始设定总时长
-                        elapsed_ms: elapsed, // 已经过去的时间
-                        deadline: latestSession.session.startTime + latestSession.session.timeout // 绝对截止时间戳（服务端权威）
-                    });
-                }
-                else {
-                    // 无活跃会话
-                    logger.info(`客户端 ${socket.id} 请求会话，但无活跃会话`);
-                    socket.emit('no_active_session', {
-                        message: '当前无活跃的反馈会话'
-                    });
-                }
-            });
-            // 处理最新工作汇报请求
-            socket.on('request_latest_summary', () => {
-                logger.socket('request_latest_summary', socket.id);
-                // 查找最新的活跃会话
-                const activeSessions = this.sessionStorage.getAllSessions();
-                let latestSession = null;
-                for (const [sessionId, session] of activeSessions) {
-                    if (session.status && session.status !== 'waiting')
-                        continue;
-                    if (!latestSession || session.startTime > latestSession.session.startTime) {
-                        latestSession = { sessionId, session };
-                    }
-                }
-                if (latestSession && latestSession.session.workSummary) {
-                    // 找到最新的工作汇报
-                    logger.info(`为客户端 ${socket.id} 返回最新工作汇报`);
-                    socket.emit('latest_summary_response', {
-                        success: true,
-                        work_summary: latestSession.session.workSummary,
-                        session_id: latestSession.sessionId,
-                        timestamp: latestSession.session.startTime,
-                        deadline: latestSession.session.startTime + latestSession.session.timeout
-                    });
-                }
-                else {
-                    // 没有找到工作汇报
-                    logger.info(`客户端 ${socket.id} 请求最新工作汇报，但未找到`);
-                    socket.emit('latest_summary_response', {
-                        success: false,
-                        message: '暂无最新工作汇报，请等待AI调用collect_feedback工具函数'
-                    });
-                }
-            });
-            // 获取工作汇报数据
-            socket.on('get_work_summary', (data) => {
-                logger.socket('get_work_summary', socket.id, data);
-                const session = this.sessionStorage.getSession(data.feedback_session_id);
-                if (session) {
-                    socket.emit('work_summary_data', {
-                        work_summary: session.workSummary
-                    });
-                }
-                else {
-                    socket.emit('feedback_error', {
-                        error: '会话不存在或已过期'
-                    });
-                }
-            });
-            // 保活：用户仍在页面但暂时无操作，重置 session 超时
-            socket.on('keep_alive', (data) => {
-                logger.socket('keep_alive', socket.id, data);
-                const session = this.sessionStorage.getSession(data.sessionId);
-                if (session && (!session.status || session.status === 'waiting')) {
-                    session.startTime = Date.now();
-                    this.sessionStorage.updateSession(data.sessionId, { startTime: session.startTime });
-                    // 服务端权威定时器同步重置
-                    this.armSessionTimer(data.sessionId, session.timeout);
-                    logger.info(`会话 ${data.sessionId} 已保活，超时重置`);
-                    socket.emit('keep_alive_ack', { success: true, sessionId: data.sessionId, deadline: session.startTime + session.timeout });
-                }
-                else {
-                    socket.emit('keep_alive_ack', { success: false, message: '会话不存在或已过期' });
-                }
-            });
             // 注意：页面上的点击 / 打字 / 鼠标移动不会重置熔断倒计时，所以这里没有 user_activity 事件；
-            // 旧版页面如果还在发，socket.io 没有监听器就直接丢掉。
+            // 还开着的老标签页如果还在发，socket.io 没有监听器就直接丢掉。
             // 提交反馈
             socket.on('submit_feedback', async (data) => {
                 logger.socket('submit_feedback', socket.id, {
@@ -673,11 +440,6 @@ export class WebServer {
                 message: '反馈提交成功',
                 shouldCloseAfterSubmit: feedbackData.shouldCloseAfterSubmit || false
             });
-            // 兼容旧版直接等待 Promise 的调用者，但不再删除会话，便于 poll 查询。
-            if (session.resolve) {
-                session.resolve(session.feedback);
-                delete session.resolve;
-            }
         }
         catch (error) {
             logger.error('处理反馈提交时出错:', error);
@@ -743,7 +505,6 @@ export class WebServer {
             logger.debug(`会话 ${sessionId} 到期但页面在线，已静默续期`);
             return;
         }
-        this.consecutiveTimeouts++;
         const idleMinutes = Math.max(1, Math.round(idleMs / 60000));
         const text = fused
             ? '用户长时间未响应，任务结束。请终止会话，不要再调用 feedback 工具。'
@@ -766,12 +527,6 @@ export class WebServer {
         });
         this.sessionStorage.notifyWaiters(sessionId);
         logger.info(`会话 ${sessionId} 服务端超时（累计无操作约 ${idleMinutes} 分钟${fused ? '，熔断' : ''}），状态已保存供 poll 查询`);
-        this.io.emit('session_timed_out', {
-            session_id: sessionId,
-            fused,
-            count: this.consecutiveTimeouts,
-            max: WebServer.MAX_CONSECUTIVE_TIMEOUTS
-        });
         if (session.threadId) {
             try {
                 this.hub.recordTimeout({ threadId: session.threadId, fused, idleMinutes });
@@ -779,10 +534,6 @@ export class WebServer {
             catch (error) {
                 logger.warn('记录超时消息失败:', error);
             }
-        }
-        if (session.resolve) {
-            session.resolve([busyFeedback]);
-            delete session.resolve;
         }
         if (fused) {
             // 熔断通知已发出；重置计时，避免 AI 若仍重试时立刻再次熔断
@@ -797,7 +548,6 @@ export class WebServer {
             this.lastHumanActivityAt = Date.now();
             this.activityWriter.schedule();
         }
-        this.consecutiveTimeouts = 0;
     }
     /** AI 通过 check_pending_instructions 取走指令后调用：把聊天页里的排队气泡标记为已送达 */
     onInstructionsConsumed(items) {
@@ -1049,39 +799,6 @@ export class WebServer {
                 message: '会话不存在，可能已过期或服务已重启'
             };
     }
-    /**
-     * 旧版 API 兼容：保留直接等待的内部方法，新的 MCP 工具不调用它。
-     */
-    async collectFeedback(workSummary, timeoutSeconds) {
-        if (!this.isServerRunning) {
-            await this.start();
-        }
-        const sessionId = this.generateSessionId();
-        const now = Date.now();
-        const timeoutMs = Math.max(10, timeoutSeconds) * 1000;
-        return new Promise((resolve, reject) => {
-            const session = {
-                workSummary,
-                feedback: [],
-                startTime: now,
-                timeout: timeoutMs,
-                status: 'waiting',
-                resolve,
-                reject
-            };
-            this.sessionStorage.createSession(sessionId, session);
-            this.armSessionTimer(sessionId, timeoutMs);
-            const feedbackUrl = this.generateFeedbackUrl();
-            logger.info(`创建旧版直接等待会话: ${sessionId}, 超时: ${timeoutSeconds}秒`);
-            logger.mcpFeedbackPageCreated(sessionId, feedbackUrl, timeoutSeconds);
-            void this.openFeedbackPage().catch(error => {
-                logger.error('打开反馈页面失败:', error);
-                this.clearSessionTimer(sessionId);
-                this.sessionStorage.deleteSession(sessionId);
-                reject(error);
-            });
-        });
-    }
     buildFeedbackSnapshot(sessionId, session) {
         const status = session.status ?? 'waiting';
         const deadline = session.startTime + session.timeout;
@@ -1130,21 +847,6 @@ export class WebServer {
                 logger.info(`旧页面已重连（${clientCount()} 个客户端），跳过自动打开浏览器`);
                 return;
             }
-        }
-        // Windows 服务（SYSTEM / Session 0）里 open() 弹出的浏览器用户桌面看不见：
-        // 配置 MCP_BROWSER_OPEN_TASK 后，改为触发以登录用户身份注册的计划任务来开浏览器
-        const taskName = process.env['MCP_BROWSER_OPEN_TASK'];
-        if (taskName && process.platform === 'win32') {
-            const { execFile } = await import('child_process');
-            execFile('schtasks', ['/run', '/tn', taskName], (err) => {
-                if (err) {
-                    logger.warn(`计划任务 ${taskName} 触发失败: ${err.message}，请手动访问 ${url}`);
-                }
-                else {
-                    logger.info(`已通过计划任务 ${taskName} 在用户会话打开浏览器`);
-                }
-            });
-            return;
         }
         try {
             const open = await import('open');
@@ -1356,4 +1058,3 @@ export class WebServer {
         return this.port;
     }
 }
-//# sourceMappingURL=web-server.js.map

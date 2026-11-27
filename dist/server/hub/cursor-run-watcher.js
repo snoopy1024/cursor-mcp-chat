@@ -80,4 +80,3 @@ export class CursorRunWatcher {
         return state.checkpointAt === undefined || now - state.checkpointAt >= (this.deps.minStaleMs ?? DEFAULT_MIN_STALE_MS);
     }
 }
-//# sourceMappingURL=cursor-run-watcher.js.map

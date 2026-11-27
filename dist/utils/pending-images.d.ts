@@ -27,4 +27,3 @@ export declare function loadImageData(items: readonly PendingInstruction[]): Ima
 export declare function buildQueuedFeedbackText(taken: readonly PendingInstruction[]): string;
 /** check_pending_instructions 的返回内容：文字 + 每张图一个 image 块 */
 export declare function buildPendingToolContent(taken: readonly PendingInstruction[]): QueuedContentBlock[];
-//# sourceMappingURL=pending-images.d.ts.map

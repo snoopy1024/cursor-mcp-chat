@@ -7,7 +7,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { SetLevelRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { randomUUID } from 'crypto';
-import { MCPError } from '../types/index.js';
+import { APP_NAME, MCPError } from '../types/index.js';
 import { logger } from '../utils/logger.js';
 import { WebServer } from './web-server.js';
 import { PendingInstructionStore } from '../utils/pending-instruction-store.js';
@@ -54,7 +54,7 @@ export class MCPServer {
      */
     createServerInstance() {
         const server = new McpServer({
-            name: 'mcp-feedback-collector',
+            name: APP_NAME,
             version: '2.2.0'
         }, {
             capabilities: {
@@ -393,13 +393,6 @@ export class MCPServer {
                         type: 'text',
                         text: `图片 ${imgIndex + 1}: ${img.name} (${img.type}, ${(img.size / 1024).toFixed(1)}KB)`
                     });
-                    // 添加图片描述（如果有）
-                    if (item.imageDescriptions && item.imageDescriptions[imgIndex]) {
-                        content.push({
-                            type: 'text',
-                            text: `图片描述: ${item.imageDescriptions[imgIndex]}`
-                        });
-                    }
                     // 添加图片内容（Cursor格式）
                     if (img.data) {
                         // 确保是纯净的base64数据（移除data:image/...;base64,前缀）
@@ -419,31 +412,6 @@ export class MCPServer {
             });
         });
         return content;
-    }
-    /**
-     * 将反馈数据格式化为文本（保留用于其他用途）
-     */
-    formatFeedbackAsText(feedback) {
-        if (feedback.length === 0) {
-            return '未收到用户反馈';
-        }
-        const parts = [];
-        parts.push(`收到 ${feedback.length} 条用户反馈：\n`);
-        feedback.forEach((item, index) => {
-            parts.push(`--- 反馈 ${index + 1} ---`);
-            if (item.text) {
-                parts.push(`文字反馈: ${item.text}`);
-            }
-            if (item.images && item.images.length > 0) {
-                parts.push(`图片数量: ${item.images.length}`);
-                item.images.forEach((img, imgIndex) => {
-                    parts.push(`  图片 ${imgIndex + 1}: ${img.name} (${img.type}, ${(img.size / 1024).toFixed(1)}KB)`);
-                });
-            }
-            parts.push(`提交时间: ${new Date(item.timestamp).toLocaleString()}`);
-            parts.push('');
-        });
-        return parts.join('\n');
     }
     /**
      * 启动MCP服务器
@@ -657,12 +625,6 @@ export class MCPServer {
         }, HEARTBEAT_INTERVAL_MS);
     }
     /**
-     * 获取当前传输模式
-     */
-    getTransportMode() {
-        return this.transportMode;
-    }
-    /**
      * 仅启动Web模式
      */
     async startWebOnly() {
@@ -766,4 +728,3 @@ export class MCPServer {
         };
     }
 }
-//# sourceMappingURL=mcp-server.js.map

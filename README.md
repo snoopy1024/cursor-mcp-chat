@@ -1,543 +1,155 @@
-# 🎯 MCP Feedback Collector
+# Cursor MCP Chat
 
-[![npm version](https://badge.fury.io/js/mcp-feedback-collector.svg)](https://www.npmjs.com/package/mcp-feedback-collector)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Node.js Version](https://img.shields.io/badge/node-%3E%3D18.0.0-brightgreen.svg)](https://nodejs.org/)
+给 Cursor 用的 MCP 反馈聊天页。AI 干完活不直接结束对话，而是把汇报推到一个网页聊天页，你在页面里回复，AI 收到后继续干活——一次请求里可以来回很多轮。
 
-基于Node.js的现代化MCP反馈收集器，支持AI工作汇报和用户反馈收集。
+- 要求：Cursor、Node.js ≥ 18、macOS 或 Windows
+- 聊天页：按 Cursor 对话分组的对话列表；回复支持文字、图片、文件 / 文件夹路径；AI 还在干活时发的消息会排队，下一次工具调用后自动送达
 
-## ✨ 特性
-
-- 🚀 **一键启动**: 使用 `npx mcp-feedback-collector` 直接运行
-- 🎨 **现代界面**: VS Code深色主题风格的Web界面
-- 🔧 **MCP集成**: 完整支持Model Context Protocol
-- 💬 **AI对话功能**: 集成AI助手，支持文字和图片对话
-- 🖼️ **图片支持**: 完整的图片上传、处理和显示功能
-- 📄 **图片转文字**: AI智能图片描述，提升客户端兼容性
-- 🌐 **跨平台**: 支持Windows、macOS、Linux
-- ⚡ **高性能**: 解决了Python版本的稳定性问题
-
-## 开发过程视频教程
-### 油管：https://youtu.be/Osr1OSMgzlg
-### B站：https://www.bilibili.com/video/BV1PHTxzSErb/
-
-## 🚀 快速开始
-
-### 安装和运行
+## 快速开始
 
 ```bash
-# 直接运行（推荐）
-npx mcp-feedback-collector
-
-# 或者全局安装
-npm install -g mcp-feedback-collector
-mcp-feedback-collector
+npm install -g cursor-mcp-chat
+cursor-mcp-chat setup
 ```
 
-### 配置环境变量
+`setup` 会把本应用接进 Cursor：往 `~/.cursor/mcp.json` 加 MCP 服务，往 `~/.cursor/hooks.json` 加 3 个钩子（Windows 是 `%USERPROFILE%\.cursor`）。已有的内容原样保留，改之前会先备份成 `.bak-时间`，重复运行不会产生重复条目。
 
-创建 `.env` 文件：
+然后：
 
-```bash
-# AI API配置
-MCP_API_KEY="your_api_key_here"
-MCP_API_BASE_URL="https://api.ssopen.top"  # 中转站，也可使用OpenAI官方API
-MCP_DEFAULT_MODEL="grok-3"
+1. **完全退出并重新打开 Cursor**（或在 Settings → MCP 里刷新）。
+2. **让 AI 用起来**：在你的项目目录运行 `cursor-mcp-chat setup --rule`，生成 `.cursor/rules/cursor-mcp-chat.mdc`（要求 AI 所有提问 / 汇报都走聊天页，并一直等到你回复为空才结束）。也可以把规则的内容贴到 Cursor Settings → Rules。
+3. AI 第一次汇报时聊天页会自动打开，默认地址 `http://localhost:18053`。
 
-# Web服务器配置
-MCP_WEB_PORT="5000"
-MCP_DIALOG_TIMEOUT="60000"  # 反馈收集超时时间（秒），范围：10-60000
+| `setup` 选项 | 说明 |
+| --- | --- |
+| `--port <n>` | 聊天页端口（默认 18053） |
+| `--rule` | 同时在当前目录生成规则文件（已存在不会覆盖） |
+| `--dry-run` | 只显示结果，不写任何文件 |
+| `--remove` | 撤销 `setup` 写入的配置（只动本应用的条目） |
+| `--cursor-dir <path>` | Cursor 配置目录（默认 `~/.cursor`） |
 
-# 功能开关
-MCP_ENABLE_CHAT="true"
-MCP_ENABLE_IMAGE_TO_TEXT="true"  # 启用图片转文字功能
+升级：`npm update -g cursor-mcp-chat`，路径没变不用重新 `setup`；换了 Node 版本（nvm 等）后重新运行一次 `setup`。
+卸载：`cursor-mcp-chat setup --remove && npm uninstall -g cursor-mcp-chat`。
 
-# URL和端口优化配置 (v2.0.7新增)
-MCP_USE_FIXED_URL="true"           # 使用固定URL，不带会话参数 (默认: true)
-MCP_FORCE_PORT="false"             # 强制使用指定端口 (默认: false)
-MCP_KILL_PORT_PROCESS="false"      # 自动终止占用进程 (默认: false)
-MCP_CLEANUP_PORT_ON_START="true"   # 启动时清理端口 (默认: true)
-```
+> 为什么要全局安装、不用 `npx`：钩子需要一个稳定的文件路径，`npx` 的缓存会被清理，`setup` 在 `npx` 里运行时会拒绝并提示先全局安装。
 
-## 🔧 使用方法
+## 它由三部分组成
 
-### 命令行选项
+- **MCP 服务**：给 AI 4 个工具：`collect_feedback`（汇报并开会话）、`wait_feedback`（等你回复）、`poll_feedback`（立即查询）、`check_pending_instructions`（取走你提前排好的指令）。
+- **网页聊天页**：由 MCP 服务进程提供。
+- **Cursor 钩子**：
 
-```bash
-# 启动服务器（默认）
-mcp-feedback-collector
+  | 钩子 | 事件 | 作用 |
+  | --- | --- | --- |
+  | `claim-hook.js` | `beforeMCPExecution`（匹配 `collect_feedback`） | 读出 Cursor 对话标题，聊天页显示真实标题，并区分同时开着的多个对话 |
+  | `queued-hook.js` | `postToolUse` | 把你排队的消息送给 AI |
+  | `stop-hook.js` | `stop` | AI 提前收尾、网页对话却还在等时，把 AI 叫回来继续等 |
 
-# 指定端口
-mcp-feedback-collector --port 8080
+不装钩子也能用（MCP 本体独立工作），但没有真实对话标题、排队消息送达和提前收尾兜底。
 
-# 仅Web模式
-mcp-feedback-collector --web
+## 手动配置（不用 `setup`）
 
-# 测试collect_feedback功能
-mcp-feedback-collector test-feedback
-
-# 自定义测试内容
-mcp-feedback-collector test-feedback -m "我的工作汇报" -t 120
-
-# 健康检查
-mcp-feedback-collector health
-
-# 显示配置
-mcp-feedback-collector config
-```
-
-### Claude Desktop集成
-
-#### 方式一：NPM包运行（推荐）
-
-在Claude Desktop，cursor的MCP配置中添加：
+先拿到安装路径：`npm root -g`。`mcp.json`：
 
 ```json
 {
   "mcpServers": {
-    "mcp-feedback-collector": {
-      "command": "npx",
-      "args": ["-y", "mcp-feedback-collector@latest"],
-      "env": {
-        "MCP_API_KEY": "your_api_key_here",
-        "MCP_API_BASE_URL": "https://api.ssopen.top",
-        "MCP_DEFAULT_MODEL": "grok-3",
-        "MCP_WEB_PORT": "5050",
-        "MCP_DIALOG_TIMEOUT": "60000",
-        "MCP_ENABLE_IMAGE_TO_TEXT": "true"
-      }
+    "cursor-mcp-chat": {
+      "command": "node 的绝对路径",
+      "args": ["<npm root -g>/cursor-mcp-chat/dist/cli.js"],
+      "timeout": 3600000,
+      "env": { "MCP_TRANSPORT_MODE": "stdio" }
     }
   }
 }
 ```
 
-#### 方式二：源码运行（本地开发）
-
-如果您克隆了源码并想直接运行，可以使用以下配置：
+`hooks.json`（`stop` 钩子里的 `--tool-prefix` 要和上面 `mcpServers` 里的名字一致）：
 
 ```json
 {
-  "mcpServers": {
-    "mcp-feedback-collector": {
-      "command": "node",
-      "args": ["path/to/your/project/dist/cli.js"],
-      "env": {
-        "MCP_API_KEY": "your_api_key_here",
-        "MCP_API_BASE_URL": "https://api.ssopen.top",
-        "MCP_DEFAULT_MODEL": "grok-3",
-        "MCP_WEB_PORT": "5050",
-        "MCP_DIALOG_TIMEOUT": "60000"
-      }
-    }
+  "version": 1,
+  "hooks": {
+    "beforeMCPExecution": [{ "command": "node 的绝对路径 <路径>/dist/hooks/claim-hook.js", "matcher": "collect_feedback", "timeout": 10 }],
+    "postToolUse": [{ "command": "node 的绝对路径 <路径>/dist/hooks/queued-hook.js", "timeout": 10 }],
+    "stop": [{ "command": "node 的绝对路径 <路径>/dist/hooks/stop-hook.js --tool-prefix cursor-mcp-chat", "timeout": 10, "loop_limit": 6 }]
   }
 }
 ```
 
-**注意**：
-- 将 `path/to/your/project` 替换为您的实际项目路径
-- 确保已运行 `npm run build` 构建项目
-- 使用绝对路径，例如：`d:/zhuomian/nodejsweb/dist/cli.js`
+⚠️ `args` 里**不要加 `--debug`**：Cursor 要求 stdout 是纯净的 JSON，任何多余输出都会让 MCP 解析失败。调试请在命令行单独运行 `cursor-mcp-chat --debug`。`node` 要写绝对路径：从 Dock / 开始菜单启动的 Cursor 往往没有完整的 PATH。
 
-#### 方式三：TypeScript源码直接运行（开发模式）
-
-如果您想直接运行TypeScript源码而无需构建：
-
-```json
-{
-  "mcpServers": {
-    "mcp-feedback-collector": {
-      "command": "npx",
-      "args": ["tsx", "path/to/your/project/src/cli.ts"],
-      "env": {
-        "MCP_API_KEY": "your_api_key_here",
-        "MCP_API_BASE_URL": "https://api.ssopen.top",
-        "MCP_DEFAULT_MODEL": "grok-3",
-        "MCP_WEB_PORT": "5050",
-        "MCP_DIALOG_TIMEOUT": "60000",
-        "NODE_ENV": "development"
-      }
-    }
-  }
-}
-```
-
-**优点**：无需构建，直接运行源码
-**缺点**：启动稍慢，需要tsx依赖
-
-#### 🚀 快速配置示例
-
-假设您的项目位于 `d:\zhuomian\nodejsweb`，推荐配置：
-
-```json
-{
-  "mcpServers": {
-    "mcp-feedback-collector": {
-      "command": "node",
-      "args": ["d:/zhuomian/nodejsweb/dist/cli.js"],
-      "env": {
-        "MCP_API_KEY": "your_api_key_here",
-        "MCP_API_BASE_URL": "https://api.ssopen.top",
-        "MCP_DEFAULT_MODEL": "grok-3",
-        "MCP_WEB_PORT": "5050",
-        "MCP_DIALOG_TIMEOUT": "60000"
-      }
-    }
-  }
-}
-```
-
-**配置步骤**：
-1. 确保项目已构建：`npm run build`
-2. 将上述配置添加到Cursor的MCP设置中
-3. 替换 `your_api_key_here` 为您的实际API密钥
-4. 重启Cursor，查看MCP服务器状态为绿色
-## 在cursor规则中可以下面这样配置
-“Whenever you want to ask a question, always call the MCP .
-
-Whenever you’re about to complete a user request, call the MCP instead of simply ending the process. Keep calling MCP until the user’s feedback is empty, then end the request. mcp-feedback-collector.collect_feedback ”
-
-
-### AI 代理使用手册（规则，必须遵守）
+## AI 代理使用手册（规则，必须遵守）
 
 异步三件套：`collect_feedback` 立即返回 `session_id` → `wait_feedback` 阻塞等待（默认一次最多 20 分钟，期间自动发 progress 心跳）→ `poll_feedback` 立即查询。有聊天页在线时会话到期会静默续期（最长 `MCP_SESSION_HARD_CAP_SECONDS`，默认 2 小时），之后变为 `timed_out` 并自动代答 `[待机]`；熔断倒计时**只有一个起点、一个终点**：Cursor 执行完、汇报弹出网页的那一刻开始计时；用户成功把回复发给 Cursor 后倒计时取消，下一次汇报再重新开始。页面上的点击 / 按键 / 鼠标移动 / 滚动都不影响它，MCP 重启也不会重置（起点落盘）。用户 1 小时（`MCP_FUSE_IDLE_SECONDS`）没回复才通知 AI 结束任务，Cursor 之前执行了多久都不影响。倒计时合并在输入框的 placeholder 里：“继续回复 AI，57:40 后会自动结束对话”。
 
 1. **提问、确认、汇报都走 `collect_feedback`**，不能只在聊天里问完就结束。
 2. **结束前循环**：汇报 → 等回复 → 用户有内容就处理后再汇报 → 只有用户反馈为空（或明确说结束）才结束。
 3. **`wait_feedback` 不要传 `wait_seconds`，直接调用**（默认一次挂 20 分钟，`MCP_MAX_WAIT_SECONDS` 可调，上限 3300；传的值比 `MCP_MIN_WAIT_SECONDS` 小会被服务端抬上去）。2026-11 在 Cursor 里的实测：单次工具调用有 120 秒空闲超时（`-32001`），只有带 `progressToken` 的 progress 通知能续命，ping 不行；单次调用总时长另有上限（跟 `mcp.json` 的 `timeout` 挂钩，300 秒配置下约 284 秒时被重发），所以 `mcp.json` 的 `timeout` 要设成 `3600000`。服务端会自动发 progress 心跳；若客户端没给 `progressToken`，会自动把本次等待缩短到 100 秒内。
-4. **返回 `waiting` 是正常的，立刻再调一次 `wait_feedback`，不要写最终回答**：真正让对话提前结束的不是 Cursor 超时，而是模型自己在 `waiting` 之后收尾。一次挂得越久，模型被迫做决定的次数越少（1 小时只有 3 次）。兜底：`hooks/stop-hook.js`（Cursor 的 `stop` 钩子）在 AI 提前结束、网页对话却还在等时，会用 `followup_message` 把 AI 叫回来继续等。
+4. **返回 `waiting` 是正常的，立刻再调一次 `wait_feedback`，不要写最终回答**：真正让对话提前结束的不是 Cursor 超时，而是模型自己在 `waiting` 之后收尾。一次挂得越久，模型被迫做决定的次数越少（1 小时只有 3 次）。兜底：`stop-hook.js` 在 AI 提前结束、网页对话却还在等时，会用 `followup_message` 把 AI 叫回来继续等。
 5. **会话 `timed_out` 后**用 `collect_feedback` 开新会话继续，不要就此结束。
 6. **每轮对话开始**先 `check_pending_instructions`，并 `poll_feedback` 上一个会话，防止漏掉迟到的回复。
 
-⚠️ **重要提醒**:
-- **不要在args中添加`--debug`参数**，这会导致JSON解析失败
-- Cursor/Claude Desktop要求极其纯净的JSON输出
-- 如需调试，请在命令行中单独使用：`npx mcp-feedback-collector --debug`
+## 多个 Cursor 窗口
 
-💡 **API服务推荐**:
-- 默认配置使用 `https://api.ssopen.top` 中转站，支持多种AI模型
-- 也可以使用OpenAI官方API：`https://api.openai.com/v1`
-- 或其他兼容OpenAI格式的API服务
+每个 Cursor 窗口会各自拉起一个 MCP 进程。端口被另一个**还在正常响应的实例**占用时（比如另一个窗口），本进程不会动它，而是自动换到相邻的空闲端口，所以第二个窗口的聊天页地址会是 `18054` 之类（AI 汇报里会给出实际地址）。所有窗口共用同一个数据目录，列表里能看到各个窗口的对话；**回复请在该窗口汇报里给出的那个地址里发**。端口上只有答不上话的僵尸进程时才会清理后沿用。
 
-## 🆕 最新功能 (v2.1.3)
+## 数据位置
 
-### 📋 MCP标准日志功能
-- **完整日志支持**: 实现MCP协议标准的日志功能，完全符合MCP规范
-- **多级别日志**: 支持debug, info, notice, warning, error, critical, alert, emergency八个标准级别
-- **客户端控制**: 支持MCP客户端通过`logging/setLevel`请求动态设置日志级别
-- **实时通知**: 所有日志自动通过`notifications/message`发送到MCP客户端
-- **专业输出**: 移除表情符号，提供干净专业的日志输出，适合生产环境
-- **异步处理**: 优化日志通知的异步处理，避免未处理的Promise拒绝错误
-- **智能过滤**: 根据设置的日志级别智能过滤输出内容
+npm 安装版把对话记录、排队指令、钩子路由都存在 **`~/.cursor-mcp-chat`**（Windows：`%USERPROFILE%\.cursor-mcp-chat`），升级和卸载包都不会丢。可用 `MCP_FEEDBACK_DATA_DIR` 改位置。
 
-### 🔧 重大改进：智能端口冲突解决方案
-- **智能端口管理**: 自动检测和解决端口冲突，无需手动干预
-- **渐进式进程终止**: 优雅终止 → 强制终止 → 多种备用方案
-- **自进程识别**: 能准确识别和清理自己的僵尸进程
-- **跨平台兼容**: Windows/macOS/Linux统一处理机制
-- **智能降级**: 无法清理时自动寻找替代端口
+## 环境变量
 
-### 🛡️ 优雅退出处理
-- **完整信号处理**: 支持SIGINT、SIGTERM、SIGBREAK（Windows）
-- **智能异常处理**: 优化未捕获异常和Promise拒绝的处理机制
-- **防重复关闭**: 添加关闭状态标志，避免重复执行关闭流程
-- **客户端通知**: 关闭前通知所有连接的客户端
-- **资源清理**: 确保所有资源正确释放，避免僵尸进程
+都通过 `mcp.json` 的 `env` 传入，全部可选。
 
-### 🚀 用户体验提升
-- **详细日志**: 清晰的进程终止和端口释放日志，支持MCP标准日志输出
-- **自动处理**: 大部分端口冲突自动解决，智能降级策略
-- **智能提示**: 明确的状态提示和错误信息，专业化输出格式
-- **无缝体验**: 用户无需关心底层端口管理和日志配置
-- **开发友好**: 完整的MCP协议支持，便于集成和调试
+| 变量 | 默认 | 说明 |
+| --- | --- | --- |
+| `MCP_TRANSPORT_MODE` | `stdio` | `stdio`：Cursor 拉起子进程（`setup` 写入）；`http`：独立进程，在 `/mcp` 暴露 Streamable HTTP，`mcp.json` 用 `url` 连接 |
+| `MCP_WEB_PORT` | `18053` | 聊天页端口 |
+| `MCP_FORCE_PORT` | `false` | `true`：只用 `MCP_WEB_PORT`，被占用且没开 `MCP_KILL_PORT_PROCESS` 就启动失败；`false`：被占用时按上一节的规则处理 |
+| `MCP_KILL_PORT_PROCESS` / `MCP_CLEANUP_PORT_ON_START` | `false` / `true` | 仅 `MCP_FORCE_PORT=true` 时生效：是否强杀占用端口的进程 / 启动前是否先清理该端口 |
+| `MCP_SERVER_HOST` / `MCP_SERVER_BASE_URL` | 自动 | 远程 / 反代部署时手动指定监听地址 / 对外地址 |
+| `MCP_DIALOG_TIMEOUT` | `60000` | 会话超时（秒，10 ~ 60000；实际不会低于熔断线，见 `MCP_FUSE_IDLE_SECONDS`） |
+| `MCP_MAX_WAIT_SECONDS` / `MCP_MIN_WAIT_SECONDS` | `1200` / 等于上限 | `wait_feedback` 单次最长 / 最短挂起秒数（上限 3300） |
+| `MCP_SESSION_HARD_CAP_SECONDS` | `7200` | 聊天页在线时，会话静默续期的最长时间 |
+| `MCP_FUSE_IDLE_SECONDS` | `3600` | 熔断：你多久没回复就通知 AI 结束任务 |
+| `MCP_STOP_HOOK_MAX_RESUMES` | `6` | `stop-hook` 单次最多把 AI 叫回来的次数 |
+| `MCP_FEEDBACK_DATA_DIR` | `~/.cursor-mcp-chat` | 数据目录 |
+| `MCP_FEEDBACK_CURSOR_DB` | 自动探测 | 手动指定 Cursor 的 `state.vscdb`（用来读对话标题） |
+| `MCP_CORS_ORIGIN` / `MCP_MAX_FILE_SIZE` / `LOG_LEVEL` | `*` / `10485760` / `info` | CORS、图片大小上限（字节）、日志级别 |
+| `MCP_HOOK_DEBUG` | 关 | 设为 `1` 时钩子往数据目录写调试日志（永不写 stdout） |
 
-### 📄 图片转文字功能 (v2.1.1)
-- **智能图片描述**: AI自动将图片转换为详细文字描述
-- **兼容性提升**: 解决部分MCP客户端无法显示图片的问题
-- **用户可控**: 点击"图片转文本"按钮主动转换
-- **可编辑描述**: 用户可以修改AI生成的图片描述
-- **批量处理**: 支持多张图片同时转换
-
-### 🎨 UI简化优化 (v2.1.1)
-- **纯文字状态显示**: 移除旋转动画，简洁直观
-- **智能自动刷新**: 默认启用，无需用户选择
-- **简约设计**: 符合现代UI设计趋势
-
-### 🔄 会话管理优化 (v2.1.1)
-- **智能页面刷新**: 检测新内容时自动刷新页面
-- **会话自动重置**: 解决"对话过期"问题
-- **无缝体验**: 3秒倒计时提示
-
-### 🔗 固定URL模式 (v2.0.7)
-- 使用固定根路径：`http://localhost:5000`
-- 支持多个并发会话
-- 便于远程服务器转发
-
-## 🛠️ MCP工具函数
-
-### collect_feedback
-
-收集用户对AI工作的反馈：
-
-```typescript
-// 基本调用（超时时间从环境变量读取）
-collect_feedback("我已经完成了代码重构工作，主要改进了性能和可读性。")
-```
-
-### 📋 MCP日志功能
-
-本项目完全支持MCP协议标准的日志功能，提供专业级的日志管理：
-
-**服务器能力声明**:
-- 在MCP初始化时自动声明`logging`能力
-- 完全符合MCP协议规范，支持所有标准日志级别
-- 提供动态日志级别控制和实时通知功能
-
-**支持的日志级别** (按优先级排序):
-- `emergency` - 紧急情况，系统不可用
-- `alert` - 警报信息，需要立即处理
-- `critical` - 关键错误，严重问题
-- `error` - 错误信息，功能异常
-- `warning` - 警告信息，潜在问题
-- `notice` - 通知信息，重要事件
-- `info` - 一般信息，常规操作
-- `debug` - 调试信息，详细跟踪
-
-**客户端控制**:
-```json
-{
-  "method": "logging/setLevel",
-  "params": {
-    "level": "info"
-  }
-}
-```
-
-**日志通知格式**:
-```json
-{
-  "method": "notifications/message",
-  "params": {
-    "level": "info",
-    "logger": "mcp-feedback-collector",
-    "data": {
-      "message": "服务器启动成功",
-      "port": 5000,
-      "url": "http://localhost:5000"
-    }
-  }
-}
-```
-
-**技术特性**:
-- **异步处理**: 优化的异步日志处理，避免阻塞主线程
-- **错误恢复**: 完善的错误处理机制，避免日志系统影响主功能
-- **智能过滤**: 根据设置的级别自动过滤日志输出
-- **结构化数据**: 支持复杂对象的日志记录，便于调试分析
-
-这使得Claude Desktop、Cursor等MCP客户端能够接收和处理服务器的日志信息，大大提升了开发和调试体验。
-
-**参数说明**:
-- `work_summary` (必需): AI工作汇报内容
-
-**超时时间配置**:
-- 超时时间通过环境变量 `MCP_DIALOG_TIMEOUT` 统一配置
-- 默认值为 60000 秒（约16.7小时）
-- 有效范围：10-60000 秒
-
-**功能**:
-- 启动Web界面显示工作汇报
-- 收集用户文字和图片反馈
-- 返回结构化的反馈数据
-- 自动管理服务器生命周期
-- 提交反馈后自动关闭标签页（3秒倒计时）
-
-## 🎨 界面特性
-
-- **双标签页设计**: 工作汇报 + AI对话
-- **VS Code主题**: 深色主题，专业美观
-- **响应式布局**: 支持桌面和移动设备
-- **实时通信**: WebSocket连接状态指示
-- **多模态支持**: 文字+图片组合输入
-- **智能提交确认**: 用户可选择提交后是否关闭页面
-- **灵活操作**: 支持取消提交和多种交互方式
-
-## 📋 系统要求
-
-- **Node.js**: 18.0.0 或更高版本
-- **浏览器**: Chrome 90+, Firefox 88+, Safari 14+, Edge 90+
-- **操作系统**: Windows 10+, macOS 10.15+, Ubuntu 18.04+
-
-## 🔒 安全特性
-
-- 输入验证和文件大小限制
-- CORS配置和安全头
-- API密钥安全存储
-- 恶意内容基础检测
-
-## 📊 性能指标
-
-- **启动时间**: < 3秒
-- **内存使用**: < 100MB
-- **响应时间**: < 2秒
-- **并发连接**: 支持10个同时连接
-
-## 🐛 故障排除
-
-### 常见问题
-
-1. **WebSocket连接失败**
-   ```bash
-   # 检查服务器状态
-   mcp-feedback-collector health
-
-   # 访问测试页面
-   http://localhost:5000/test.html
-
-   # 查看浏览器控制台错误信息
-   ```
-
-2. **端口被占用**
-   ```bash
-   # 检查端口使用情况
-   netstat -an | grep :5000
-
-   # 使用其他端口
-   mcp-feedback-collector --port 5001
-   ```
-
-3. **API密钥错误**
-   ```bash
-   # 检查配置
-   mcp-feedback-collector config
-
-   # 设置环境变量
-   export MCP_API_KEY="your_key_here"
-   ```
-
-4. **权限问题**
-   ```bash
-   # 使用npx避免全局安装权限问题
-   npx mcp-feedback-collector
-   ```
-
-详细的故障排除指南请参考: [TROUBLESHOOTING.md](TROUBLESHOOTING.md)
-
-## 📚 完整文档
-
-本项目提供了完整的文档体系，请参考 [📚 文档索引](DOCUMENTATION_INDEX.md) 查找您需要的信息：
-
-- **用户指南**: [USER_GUIDE.md](USER_GUIDE.md) - 详细使用说明
-- **配置指南**: [CONFIGURATION.md](CONFIGURATION.md) - 环境变量配置
-- **技术文档**: [ARCHITECTURE.md](ARCHITECTURE.md) - 系统架构设计
-- **故障排除**: [TROUBLESHOOTING.md](TROUBLESHOOTING.md) - 问题解决方案
-- **版本说明**: [RELEASE_NOTES.md](RELEASE_NOTES.md) - 版本更新记录
-
-## 📝 开发
-
-### 本地开发
+## 命令行
 
 ```bash
-# 克隆项目
-git clone https://github.com/sanshao85/mcp-feedback-collector-web.git
-cd mcp-feedback-collector-web
+cursor-mcp-chat                 # 启动（默认命令，Cursor 就是这样拉起的）
+cursor-mcp-chat setup           # 接入 Cursor（见上）
+cursor-mcp-chat start --web     # 只启动网页，不启动 MCP
+cursor-mcp-chat health          # 检查配置
+cursor-mcp-chat config          # 显示当前配置
+cursor-mcp-chat metrics         # 性能指标
+cursor-mcp-chat test-feedback   # 创建一个测试会话
+```
 
-# 安装依赖
-npm install
+## 平台说明
 
-# 开发模式（实时编译TypeScript）
-npm run dev
+- **macOS**：已完整测试。
+- **Windows**：
+  - 读取 Cursor 真实对话标题需要 Node.js ≥ 22.13（自带 `node:sqlite`）或系统里有 `sqlite3` 命令；都没有时自动退回 AI 传的 `title`，功能不受影响。
+  - 「+」菜单里的原生文件 / 文件夹选择框（PowerShell 实现）暂未在 Windows 上验证；选不了时可以直接粘贴路径。
 
-# 构建项目（生成dist目录）
-npm run build
+## 开发
 
-# 启动已构建的项目
-npm start
-
-# 测试
+```bash
+git clone … && cd cursor-mcp-chat
+npm install && npm run build
 npm test
-
-# 健康检查
-npm start health
-
-# 显示配置
-npm start config
+npm run dev            # tsx watch
+node dist/cli.js setup --dry-run
 ```
 
-#### MCP配置测试
+前端是 `src/static/js` 下的原生 ES 模块（`core/` + `widgets/`，每个挂件各自的 CSS 在 `src/static/css`）。`dist/` 提交在仓库里，改完源码记得 `npm run build`。源码目录运行时数据放在项目下的 `data/`（已被 git 忽略）。
 
-构建完成后，您可以使用以下配置在Cursor中测试：
+## 来源与许可
 
-```json
-{
-  "mcpServers": {
-    "mcp-feedback-collector": {
-      "command": "node",
-      "args": ["您的项目路径/dist/cli.js"],
-      "env": {
-        "MCP_API_KEY": "your_api_key_here",
-        "MCP_API_BASE_URL": "https://api.ssopen.top",
-        "MCP_DEFAULT_MODEL": "grok-3",
-        "MCP_WEB_PORT": "5050",
-        "MCP_DIALOG_TIMEOUT": "180"
-      }
-    }
-  }
-}
-```
-
-### 项目结构
-
-```
-src/
-├── cli.ts              # CLI入口
-├── index.ts            # 主入口
-├── config/             # 配置管理
-├── server/             # 服务器实现
-├── utils/              # 工具函数
-├── types/              # 类型定义
-└── static/             # 静态文件
-```
-
-## 📄 许可证
-
-MIT License - 详见 [LICENSE](LICENSE) 文件
-
-## 🤝 贡献
-
-欢迎提交Issue和Pull Request！
-
-1. Fork 本仓库
-2. 创建您的特性分支 (`git checkout -b feature/AmazingFeature`)
-3. 提交您的更改 (`git commit -m 'Add some AmazingFeature'`)
-4. 推送到分支 (`git push origin feature/AmazingFeature`)
-5. 打开一个Pull Request
-
-## 🔗 相关链接
-
-- **项目主页**: [GitHub Repository](https://github.com/sanshao85/mcp-feedback-collector-web)
-- **NPM包**: [mcp-feedback-collector](https://www.npmjs.com/package/mcp-feedback-collector)
-- **Model Context Protocol**: [官方网站](https://modelcontextprotocol.io)
-- **MCP规范**: [技术规范](https://spec.modelcontextprotocol.io)
-- **Claude Desktop**: [下载地址](https://claude.ai/desktop)
-
-## 📊 项目状态
-
-- **当前版本**: v2.1.3
-- **维护状态**: 积极维护
-- **支持平台**: Windows, macOS, Linux
-- **最新特性**: MCP标准日志功能
-- **协议支持**: MCP v2025-03-26, v2024-11-05, v2024-10-07
-- **SDK版本**: @modelcontextprotocol/sdk v1.12.1
-
-## 📚 文档导航
-
-- **[用户指南](USER_GUIDE.md)** - 详细使用说明和最佳实践
-- **[配置文档](CONFIGURATION.md)** - 环境变量和配置选项
-- **[故障排除](TROUBLESHOOTING.md)** - 常见问题和解决方案
-- **[开发文档](DEVELOPMENT.md)** - 开发环境搭建和贡献指南
-- **[技术文档](TECHNICAL.md)** - 系统架构和技术细节
-- **[更新日志](CHANGELOG.md)** - 版本变更历史
-- **[发布说明](RELEASE_NOTES.md)** - 详细的发布信息
-
-## 感谢支持
-https://api.ssopen.top/ API中转站，290+AI 大模型，官方成本七分之一，支持高并发！
+MIT。基于 [sanshao85/mcp-feedback-collector-web](https://github.com/sanshao85/mcp-feedback-collector-web)（MIT）二次开发，原版权声明保留在 `LICENSE`。

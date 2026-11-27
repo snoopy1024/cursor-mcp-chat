@@ -3,10 +3,11 @@
  *
  * 对话记录、排队指令、钩子路由都存在同一个目录里。解析顺序：
  *   1. 环境变量 MCP_FEEDBACK_DATA_DIR（测试 / 手动指定）
- *   2. 包所在目录下的 data/（npm 包装在哪个文件夹，数据就在它旁边的 data/ 里）
- *   3. 包目录不可写时（例如全局安装在系统目录）退回 ~/.mcp-feedback-collector
+ *   2. 通过 npm 安装的（路径里有 node_modules）：一律用户目录 ~/.cursor-mcp-chat
+ *      —— 包目录会在升级 / 清 npx 缓存 / 卸载时被整个删掉，聊天记录不能放在里面
+ *   3. 源码目录（git clone 开发）：包目录下的 data/；不可写时也退回 ~/.cursor-mcp-chat
  *
- * 首次启用 data/ 时，如果旧版本在用户目录留下了数据，会整份复制过来（旧目录保持原样，当作备份）。
+ * 首次启用 data/ 时，如果旧版本在用户目录留下了数据（~/.mcp-feedback-collector），会整份复制过来（旧目录保持原样，当作备份）。
  */
 
 import fs from 'fs';
@@ -19,6 +20,13 @@ const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 
 
 export const DATA_DIR_NAME = 'data';
 export const LEGACY_DATA_DIR = path.join(os.homedir(), '.mcp-feedback-collector');
+/** 用户目录里的数据目录：npm 安装版的默认位置 */
+export const HOME_DATA_DIR = path.join(os.homedir(), '.cursor-mcp-chat');
+
+/** 包是不是 npm 装出来的（全局 / 本地 / npx 缓存 / pnpm 都会落在 node_modules 下） */
+export function isNpmInstall(packageRoot: string = PACKAGE_ROOT): boolean {
+  return packageRoot.split(/[\\/]/).includes('node_modules');
+}
 
 let cachedDefault: string | undefined;
 let migrationEnabled = true;
@@ -60,9 +68,10 @@ export function migrateLegacyData(legacy: string, target: string): boolean {
 
 function defaultDir(): string {
   if (cachedDefault) return cachedDefault;
+  if (isNpmInstall()) return (cachedDefault = HOME_DATA_DIR);
   const inPackage = path.join(PACKAGE_ROOT, DATA_DIR_NAME);
   const writable = fs.existsSync(inPackage) ? isWritable(inPackage) : isWritable(PACKAGE_ROOT);
-  if (!writable) return (cachedDefault = LEGACY_DATA_DIR);
+  if (!writable) return (cachedDefault = HOME_DATA_DIR);
 
   if (migrationEnabled) {
     migrateLegacyData(LEGACY_DATA_DIR, inPackage);
@@ -77,8 +86,3 @@ export function getDataDir(): string {
   return process.env['MCP_FEEDBACK_DATA_DIR'] || defaultDir();
 }
 
-/** 仅测试用：清掉默认目录缓存 */
-export function resetDataDirCache(): void {
-  cachedDefault = undefined;
-  migrationEnabled = true;
-}

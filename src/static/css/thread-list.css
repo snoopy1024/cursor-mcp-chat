@@ -96,8 +96,6 @@
   display: flex; align-items: center; gap: 4px;
   font-size: 13px; color: var(--text-dim);
 }
-.tl-foot a { margin-left: auto; padding: 6px 8px; border-radius: 8px; color: var(--text-faint); text-decoration: none; }
-.tl-foot a:hover { background: var(--hover); color: var(--text); }
 .tl-sound {
   display: inline-flex; align-items: center; gap: 8px;
   background: none; border: none; padding: 6px 8px; border-radius: 8px; color: var(--text-dim); font-size: 13px;

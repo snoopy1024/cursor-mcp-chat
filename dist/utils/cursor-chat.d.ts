@@ -11,4 +11,3 @@
  */
 export declare function cursorStateDbPath(): string | undefined;
 export declare function lookupChatName(conversationId: string, dbPath?: string | undefined): Promise<string | undefined>;
-//# sourceMappingURL=cursor-chat.d.ts.map

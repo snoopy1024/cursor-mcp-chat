@@ -41,11 +41,6 @@ export function createController() {
     try {
       store.set({ threads: await api.threads() });
     } catch (e) {
-      // 后端还是旧版本（没有 /api/threads）：退回旧版页面，保证仍能回复 AI
-      if (e.status === 404 && !location.pathname.startsWith('/legacy')) {
-        location.replace(`/legacy/${location.search}`);
-        return;
-      }
       toast(`加载对话列表失败：${e.message}`, 'error');
     }
   }

@@ -21,4 +21,3 @@ export function stopThread(thread, now = Date.now()) {
     }
     return undefined;
 }
-//# sourceMappingURL=thread-lifecycle.js.map

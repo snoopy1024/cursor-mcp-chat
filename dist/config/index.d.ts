@@ -18,4 +18,3 @@ export declare function getConfig(): Config;
  * 显示配置信息（隐藏敏感信息）
  */
 export declare function displayConfig(config: Config): void;
-//# sourceMappingURL=index.d.ts.map

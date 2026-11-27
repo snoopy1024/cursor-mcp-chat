@@ -5,7 +5,6 @@
 import { exec } from 'child_process';
 import { promisify } from 'util';
 import { logger } from './logger.js';
-import { MCPError } from '../types/index.js';
 
 const execAsync = promisify(exec);
 
@@ -23,8 +22,6 @@ export interface ProcessInfo {
  */
 export class ProcessManager {
   private readonly isWindows = process.platform === 'win32';
-  private readonly isMacOS = process.platform === 'darwin';
-  private readonly isLinux = process.platform === 'linux';
 
   /**
    * 获取占用指定端口的进程信息
@@ -193,11 +190,13 @@ export class ProcessManager {
     const ownProcessNames = [
       'node',
       'mcp-feedback-collector',
+      'cursor-mcp-chat',
       'tsx'
     ];
 
     const ownKeywords = [
       'mcp-feedback-collector',
+      'cursor-mcp-chat',
       'cli.js',
       'cli.ts',
       'dist/cli.js',
@@ -241,6 +240,7 @@ export class ProcessManager {
       'npm',
       'npx',
       'mcp-feedback-collector',
+      'cursor-mcp-chat',
       'tsx'
     ];
 

@@ -55,4 +55,3 @@ async function main() {
 // 被测试 import 时不自动执行
 if (process.argv[1] && /claim-hook\.(js|ts)$/.test(process.argv[1]))
     void main();
-//# sourceMappingURL=claim-hook.js.map

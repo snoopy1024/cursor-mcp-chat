@@ -1,7 +1,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { getDataDir, migrateLegacyData } from '../utils/data-dir.js';
+import { getDataDir, isNpmInstall, migrateLegacyData } from '../utils/data-dir.js';
 
 describe('数据目录', () => {
   let tmp: string;
@@ -52,5 +52,17 @@ describe('数据目录', () => {
     expect(fs.readdirSync(target)).toEqual(['b']);
     expect(migrateLegacyData(path.join(tmp, 'nope'), path.join(tmp, 'data2'))).toBe(false);
     expect(fs.existsSync(path.join(tmp, 'data2'))).toBe(false);
+  });
+
+  it('npm 装出来的包（全局 / npx 缓存 / pnpm / Windows 路径）一律算 npm 安装，数据不能放在包目录里', () => {
+    expect(isNpmInstall('/opt/homebrew/lib/node_modules/cursor-mcp-chat')).toBe(true);
+    expect(isNpmInstall('/Users/a/.npm/_npx/abc123/node_modules/cursor-mcp-chat')).toBe(true);
+    expect(isNpmInstall('/p/node_modules/.pnpm/cursor-mcp-chat@1.0.0/node_modules/cursor-mcp-chat')).toBe(true);
+    expect(isNpmInstall('C:\\Users\\Bob\\AppData\\Roaming\\npm\\node_modules\\cursor-mcp-chat')).toBe(true);
+  });
+
+  it('git clone 出来的源码目录不算 npm 安装（继续用旁边的 data/）', () => {
+    expect(isNpmInstall('/Users/k/Downloads/cursor-feedback')).toBe(false);
+    expect(isNpmInstall('C:\\work\\cursor-mcp-chat')).toBe(false);
   });
 });

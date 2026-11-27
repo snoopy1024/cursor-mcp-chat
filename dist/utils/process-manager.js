@@ -10,8 +10,6 @@ const execAsync = promisify(exec);
  */
 export class ProcessManager {
     isWindows = process.platform === 'win32';
-    isMacOS = process.platform === 'darwin';
-    isLinux = process.platform === 'linux';
     /**
      * 获取占用指定端口的进程信息
      */
@@ -176,10 +174,12 @@ export class ProcessManager {
         const ownProcessNames = [
             'node',
             'mcp-feedback-collector',
+            'cursor-mcp-chat',
             'tsx'
         ];
         const ownKeywords = [
             'mcp-feedback-collector',
+            'cursor-mcp-chat',
             'cli.js',
             'cli.ts',
             'dist/cli.js',
@@ -211,6 +211,7 @@ export class ProcessManager {
             'npm',
             'npx',
             'mcp-feedback-collector',
+            'cursor-mcp-chat',
             'tsx'
         ];
         const dangerousNames = [
@@ -401,4 +402,3 @@ export class ProcessManager {
 }
 // 导出单例实例
 export const processManager = new ProcessManager();
-//# sourceMappingURL=process-manager.js.map

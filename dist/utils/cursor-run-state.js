@@ -65,4 +65,3 @@ export async function lookupRunState(conversationId, dbPath = cursorStateDbPath(
         return undefined;
     return parseRunState((await queryWithCli(dbPath, conversationId)) ?? (await queryWithNodeSqlite(dbPath, conversationId)));
 }
-//# sourceMappingURL=cursor-run-state.js.map

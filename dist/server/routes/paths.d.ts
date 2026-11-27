@@ -15,4 +15,3 @@ export interface PathRouteDeps {
     pick?: (kind: PickKind) => Promise<string[]>;
 }
 export declare function registerPathRoutes(app: express.Application, deps?: PathRouteDeps): void;
-//# sourceMappingURL=paths.d.ts.map

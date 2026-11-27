@@ -35,6 +35,13 @@ function debugLog(payload: HookPayload, note: string): void {
   }
 }
 
+/** 钩子命令行里的 --tool-prefix <mcp 名字>（setup 写入）；只接受安全字符，其他一律当没传 */
+export function toolPrefixFromArgs(argv: readonly string[] = process.argv): string {
+  const i = argv.indexOf('--tool-prefix');
+  const v = i >= 0 ? argv[i + 1] : undefined;
+  return v && /^[\w.-]{1,64}$/.test(v) ? v : '';
+}
+
 export function resumeFor(payload: HookPayload, now: number = Date.now()): ResumeOutput | null {
   const thread = resolveConversationThread(payload);
   const status = typeof payload['status'] === 'string' ? payload['status'] : 'completed';
@@ -49,7 +56,8 @@ export function resumeFor(payload: HookPayload, now: number = Date.now()): Resum
     fuseMs: fuseMs(),
     maxResumes: maxResumes(),
     replyGraceMs: DEFAULT_REPLY_GRACE_MS,
-    imagePath: (threadId, file) => ThreadStore.filePath(threadId, file)
+    imagePath: (threadId, file) => ThreadStore.filePath(threadId, file),
+    toolPrefix: toolPrefixFromArgs()
   });
 }
 

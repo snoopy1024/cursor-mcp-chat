@@ -48,10 +48,6 @@ export declare class MCPServer {
      */
     private formatFeedbackForMCP;
     /**
-     * 将反馈数据格式化为文本（保留用于其他用途）
-     */
-    private formatFeedbackAsText;
-    /**
      * 启动MCP服务器
      * 根据环境变量 MCP_TRANSPORT_MODE 选择传输：
      *   - stdio（默认）：作为 Cursor 的 stdio 子进程
@@ -87,10 +83,6 @@ export declare class MCPServer {
      */
     private startSessionHeartbeat;
     /**
-     * 获取当前传输模式
-     */
-    getTransportMode(): 'stdio' | 'http';
-    /**
      * 仅启动Web模式
      */
     startWebOnly(): Promise<void>;
@@ -122,4 +114,3 @@ export declare class MCPServer {
         mcpRunning: boolean;
     };
 }
-//# sourceMappingURL=mcp-server.d.ts.map

@@ -98,4 +98,3 @@ export declare const ThreadStore: {
 };
 /** 对外（HTTP / Socket）暴露的消息格式：图片带上可访问的 url */
 export declare function publicMessage(threadId: string, m: ThreadMessage): Record<string, unknown>;
-//# sourceMappingURL=thread-store.d.ts.map

@@ -90,4 +90,3 @@ export function statPaths(raws, home = os.homedir()) {
         .filter((r) => typeof r === 'string')
         .map((r) => statPath(r, home));
 }
-//# sourceMappingURL=path-info.js.map

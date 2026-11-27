@@ -73,4 +73,3 @@ export class ActivityWriter {
         }
     }
 }
-//# sourceMappingURL=activity-store.js.map

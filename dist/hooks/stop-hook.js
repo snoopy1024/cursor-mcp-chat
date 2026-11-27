@@ -32,6 +32,12 @@ function debugLog(payload, note) {
         /* 调试日志写不进去也无所谓 */
     }
 }
+/** 钩子命令行里的 --tool-prefix <mcp 名字>（setup 写入）；只接受安全字符，其他一律当没传 */
+export function toolPrefixFromArgs(argv = process.argv) {
+    const i = argv.indexOf('--tool-prefix');
+    const v = i >= 0 ? argv[i + 1] : undefined;
+    return v && /^[\w.-]{1,64}$/.test(v) ? v : '';
+}
 export function resumeFor(payload, now = Date.now()) {
     const thread = resolveConversationThread(payload);
     const status = typeof payload['status'] === 'string' ? payload['status'] : 'completed';
@@ -46,7 +52,8 @@ export function resumeFor(payload, now = Date.now()) {
         fuseMs: fuseMs(),
         maxResumes: maxResumes(),
         replyGraceMs: DEFAULT_REPLY_GRACE_MS,
-        imagePath: (threadId, file) => ThreadStore.filePath(threadId, file)
+        imagePath: (threadId, file) => ThreadStore.filePath(threadId, file),
+        toolPrefix: toolPrefixFromArgs()
     });
 }
 async function main() {
@@ -76,4 +83,3 @@ async function main() {
 if (process.argv[1] && /stop-hook\.[cm]?[jt]s$/.test(process.argv[1])) {
     void main();
 }
-//# sourceMappingURL=stop-hook.js.map

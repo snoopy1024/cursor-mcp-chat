@@ -51,10 +51,6 @@ export declare class ImageProcessor {
      */
     processImages(images: ImageData[]): Promise<ImageData[]>;
     /**
-     * 生成图片缩略图
-     */
-    generateThumbnail(base64Data: string, size?: number): Promise<string>;
-    /**
      * 获取图片统计信息
      */
     getImageStats(images: ImageData[]): {
@@ -64,4 +60,3 @@ export declare class ImageProcessor {
         formats: Record<string, number>;
     };
 }
-//# sourceMappingURL=image-processor.d.ts.map

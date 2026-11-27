@@ -24,4 +24,3 @@ export declare function normalizeInputPath(raw: string, home?: string): string |
 export declare function statPath(raw: string, home?: string): PathInfo;
 /** 批量核对（超过 MAX_STAT_PATHS 的部分直接丢掉） */
 export declare function statPaths(raws: readonly unknown[], home?: string): PathInfo[];
-//# sourceMappingURL=path-info.d.ts.map

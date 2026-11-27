@@ -25,4 +25,3 @@ export function markActive(payload, now = Date.now()) {
         ThreadStore.update(thread.id, { status: 'working', statusSince: now });
     }
 }
-//# sourceMappingURL=thread-activity.js.map

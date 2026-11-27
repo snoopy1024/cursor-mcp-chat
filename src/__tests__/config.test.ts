@@ -10,10 +10,7 @@ describe('配置管理', () => {
     // 清理环境变量
     delete process.env.MCP_WEB_PORT;
     delete process.env.MCP_DIALOG_TIMEOUT;
-    delete process.env.MCP_API_BASE_URL;
     delete process.env.LOG_LEVEL;
-    delete process.env.MCP_ENABLE_CHAT;
-    delete process.env.MCP_ENABLE_IMAGE_TO_TEXT;
   });
 
   describe('createDefaultConfig', () => {
@@ -21,30 +18,23 @@ describe('配置管理', () => {
       const config = createDefaultConfig();
       
       expect(config).toMatchObject({
-        apiBaseUrl: 'https://api.ssopen.top',
-        defaultModel: 'gpt-4o-mini',
-        webPort: 5000,
+        webPort: 18053,
         dialogTimeout: 60000,
-        enableChat: true,
         corsOrigin: '*',
         maxFileSize: 10485760,
         logLevel: 'info'
       });
-      
-      expect(config.apiKey).toBeUndefined();
     });
 
     test('应该使用环境变量覆盖默认值', () => {
       process.env.MCP_WEB_PORT = '8080';
       process.env.MCP_DIALOG_TIMEOUT = '600';
-      process.env.MCP_API_BASE_URL = 'https://custom.api.com';
       process.env.LOG_LEVEL = 'debug';
       
       const config = createDefaultConfig();
       
       expect(config.webPort).toBe(8080);
       expect(config.dialogTimeout).toBe(600);
-      expect(config.apiBaseUrl).toBe('https://custom.api.com');
       expect(config.logLevel).toBe('debug');
     });
 
@@ -54,7 +44,7 @@ describe('配置管理', () => {
       
       const config = createDefaultConfig();
       
-      expect(config.webPort).toBe(5000); // 回退到默认值
+      expect(config.webPort).toBe(18053); // 回退到默认值
       expect(config.dialogTimeout).toBe(60000); // 回退到默认值
     });
   });
@@ -112,14 +102,6 @@ describe('配置管理', () => {
       
       expect(() => validateConfig(config)).toThrow(MCPError);
       expect(() => validateConfig(config)).toThrow('Invalid max file size');
-    });
-
-    test('应该拒绝无效API URL', () => {
-      const config = createDefaultConfig();
-      config.apiBaseUrl = 'not-a-valid-url';
-      
-      expect(() => validateConfig(config)).toThrow(MCPError);
-      expect(() => validateConfig(config)).toThrow('Invalid API base URL');
     });
 
     test('应该拒绝无效日志级别', () => {

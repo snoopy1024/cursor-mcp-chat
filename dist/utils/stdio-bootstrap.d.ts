@@ -13,6 +13,4 @@
  */
 declare function diagLog(...args: unknown[]): void;
 export declare const STDIO_BOOTSTRAP_ACTIVE: boolean;
-export declare const STDIO_DIAG_LOG_PATH: string;
 export { diagLog };
-//# sourceMappingURL=stdio-bootstrap.d.ts.map

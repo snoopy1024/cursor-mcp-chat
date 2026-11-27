@@ -2,7 +2,7 @@
  * MCP Feedback Collector - 配置管理
  */
 import { config as dotenvConfig } from 'dotenv';
-import { MCPError } from '../types/index.js';
+import { MCPError, DEFAULT_WEB_PORT } from '../types/index.js';
 // 加载环境变量
 dotenvConfig();
 /**
@@ -45,12 +45,8 @@ function getEnvBoolean(key, defaultValue) {
  */
 export function createDefaultConfig() {
     return {
-        apiKey: process.env['MCP_API_KEY'],
-        apiBaseUrl: getEnvVar('MCP_API_BASE_URL', 'https://api.ssopen.top'),
-        defaultModel: getEnvVar('MCP_DEFAULT_MODEL', 'gpt-4o-mini'),
-        webPort: getEnvNumber('MCP_WEB_PORT', 5000),
+        webPort: getEnvNumber('MCP_WEB_PORT', DEFAULT_WEB_PORT),
         dialogTimeout: getEnvNumber('MCP_DIALOG_TIMEOUT', 60000),
-        enableChat: getEnvBoolean('MCP_ENABLE_CHAT', true),
         corsOrigin: getEnvVar('MCP_CORS_ORIGIN', '*'),
         maxFileSize: getEnvNumber('MCP_MAX_FILE_SIZE', 10485760), // 10MB
         logLevel: getEnvVar('LOG_LEVEL', 'info'),
@@ -61,10 +57,7 @@ export function createDefaultConfig() {
         forcePort: getEnvBoolean('MCP_FORCE_PORT', false),
         killProcessOnPortConflict: getEnvBoolean('MCP_KILL_PORT_PROCESS', false),
         useFixedUrl: getEnvBoolean('MCP_USE_FIXED_URL', true), // 默认启用固定URL
-        cleanupPortOnStart: getEnvBoolean('MCP_CLEANUP_PORT_ON_START', true), // 默认启用端口清理
-        // 新增：图片转文字功能配置
-        enableImageToText: getEnvBoolean('MCP_ENABLE_IMAGE_TO_TEXT', true),
-        imageToTextPrompt: getEnvVar('MCP_IMAGE_TO_TEXT_PROMPT', '请详细描述这张图片的内容，包括主要元素、颜色、布局、文字等信息。')
+        cleanupPortOnStart: getEnvBoolean('MCP_CLEANUP_PORT_ON_START', true) // 默认启用端口清理
     };
 }
 /**
@@ -82,13 +75,6 @@ export function validateConfig(config) {
     // 验证文件大小限制
     if (config.maxFileSize < 1024 || config.maxFileSize > 104857600) { // 1KB - 100MB
         throw new MCPError(`Invalid max file size: ${config.maxFileSize}. Must be between 1KB and 100MB.`, 'INVALID_FILE_SIZE');
-    }
-    // 验证API基础URL
-    try {
-        new URL(config.apiBaseUrl);
-    }
-    catch {
-        throw new MCPError(`Invalid API base URL: ${config.apiBaseUrl}`, 'INVALID_API_URL');
     }
     // 验证日志级别
     const validLogLevels = ['error', 'warn', 'info', 'debug'];
@@ -109,22 +95,15 @@ export function getConfig() {
  */
 export function displayConfig(config) {
     console.log('MCP Feedback Collector Configuration:');
-    console.log(`  API Base URL: ${config.apiBaseUrl}`);
-    console.log(`  Default Model: ${config.defaultModel}`);
     console.log(`  Web Port: ${config.webPort}`);
     console.log(`  Dialog Timeout: ${config.dialogTimeout}s`);
-    console.log(`  Enable Chat: ${config.enableChat}`);
     console.log(`  CORS Origin: ${config.corsOrigin}`);
     console.log(`  Max File Size: ${(config.maxFileSize / 1024 / 1024).toFixed(1)}MB`);
     console.log(`  Log Level: ${config.logLevel}`);
-    console.log(`  API Key: ${config.apiKey ? '***configured***' : 'not set'}`);
     console.log(`  Server Host: ${config.serverHost || '自动检测'}`);
     console.log(`  Server Base URL: ${config.serverBaseUrl || '自动生成'}`);
     console.log(`  Force Port: ${config.forcePort ? 'enabled' : 'disabled'}`);
     console.log(`  Kill Port Process: ${config.killProcessOnPortConflict ? 'enabled' : 'disabled'}`);
     console.log(`  Use Fixed URL: ${config.useFixedUrl ? 'enabled' : 'disabled'}`);
     console.log(`  Cleanup Port On Start: ${config.cleanupPortOnStart ? 'enabled' : 'disabled'}`);
-    console.log(`  Image To Text: ${config.enableImageToText ? 'enabled' : 'disabled'}`);
-    console.log(`  Image To Text Prompt: ${config.imageToTextPrompt ? config.imageToTextPrompt.substring(0, 50) + '...' : 'default'}`);
 }
-//# sourceMappingURL=index.js.map

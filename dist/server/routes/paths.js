@@ -59,4 +59,3 @@ export function registerPathRoutes(app, deps = {}) {
         }
     });
 }
-//# sourceMappingURL=paths.js.map

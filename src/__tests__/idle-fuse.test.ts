@@ -89,7 +89,7 @@ describe('无人操作熔断（从汇报弹出页面起计时）', () => {
     expect(internals().nextTimerMs(300 * 1000)).toBe(300 * 1000);
   });
 
-  test('页面上报 user_activity（旧版页面还在发）不会重置熔断起点：倒计时只认新汇报', async () => {
+  test('页面上报 user_activity（还开着的老标签页在发）不会重置熔断起点：倒计时只认新汇报', async () => {
     const WS = (globalThis as any).WebSocket;
     if (!WS) {
       console.warn('当前 Node 没有全局 WebSocket，跳过');

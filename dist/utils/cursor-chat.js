@@ -67,4 +67,3 @@ export async function lookupChatName(conversationId, dbPath = cursorStateDbPath(
         return undefined;
     return (await queryWithCli(dbPath, conversationId)) ?? (await queryWithNodeSqlite(dbPath, conversationId));
 }
-//# sourceMappingURL=cursor-chat.js.map

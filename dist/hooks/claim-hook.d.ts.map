@@ -1,1 +1,0 @@
-{"version":3,"file":"claim-hook.d.ts","sourceRoot":"","sources":["../../src/hooks/claim-hook.ts"],"names":[],"mappings":"AAQA,OAAO,EAAE,WAAW,EAAoC,MAAM,cAAc,CAAC;AAK7E,qCAAqC;AACrC,wBAAgB,UAAU,CAAC,OAAO,EAAE,WAAW,GAAG,MAAM,CAAC,MAAM,EAAE,OAAO,CAAC,GAAG,SAAS,CAYpF;AAED,wBAAsB,iBAAiB,CAAC,OAAO,EAAE,WAAW,GAAG,OAAO,CAAC,OAAO,CAAC,CAW9E"}

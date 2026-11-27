@@ -25,14 +25,9 @@ export interface PerformanceMetrics {
     websocketStats: {
         activeConnections: number;
         totalConnections: number;
-        messagesReceived: number;
-        messagesSent: number;
     };
     sessionStats: {
-        activeSessions: number;
         totalSessions: number;
-        completedSessions: number;
-        timeoutSessions: number;
     };
 }
 /**
@@ -57,21 +52,9 @@ export declare class PerformanceMonitor {
      */
     recordWebSocketDisconnection(): void;
     /**
-     * 记录WebSocket消息
-     */
-    recordWebSocketMessage(direction: 'received' | 'sent'): void;
-    /**
      * 记录会话创建
      */
     recordSessionCreated(): void;
-    /**
-     * 记录会话完成
-     */
-    recordSessionCompleted(): void;
-    /**
-     * 记录会话超时
-     */
-    recordSessionTimeout(): void;
     /**
      * 获取当前性能指标
      */
@@ -84,18 +67,5 @@ export declare class PerformanceMonitor {
      * 获取格式化的性能报告
      */
     getFormattedReport(): string;
-    /**
-     * 检查性能警告
-     */
-    checkPerformanceWarnings(): string[];
-    /**
-     * 启动定期性能监控
-     */
-    startPeriodicMonitoring(intervalMs?: number): NodeJS.Timeout;
-    /**
-     * 重置统计数据
-     */
-    reset(): void;
 }
 export declare const performanceMonitor: PerformanceMonitor;
-//# sourceMappingURL=performance-monitor.d.ts.map

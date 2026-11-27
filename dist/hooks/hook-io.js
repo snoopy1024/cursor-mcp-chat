@@ -29,4 +29,3 @@ export function readHookPayload() {
 export function writeHookOutput(output) {
     process.stdout.write(JSON.stringify(output) + '\n');
 }
-//# sourceMappingURL=hook-io.js.map

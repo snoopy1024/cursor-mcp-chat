@@ -9,4 +9,3 @@ export declare function markStopped(payload: HookPayload, now?: number): void;
  * 汇报类工具不算（collect_feedback 自己会把线程拉回“等你回复”）。
  */
 export declare function markActive(payload: HookPayload, now?: number): void;
-//# sourceMappingURL=thread-activity.d.ts.map

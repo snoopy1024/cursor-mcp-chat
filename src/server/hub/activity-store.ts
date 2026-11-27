@@ -18,7 +18,7 @@ const FILE_NAME = 'thread-activity.json';
 const SAVE_DELAY_MS = 2000;
 
 export interface ActivityState {
-  /** 没带对话信息的活动（旧版页面等）：对所有对话都算数。没有记录时为 undefined */
+  /** 没带对话信息的活动：对所有对话都算数。没有记录时为 undefined */
   global: number | undefined;
   /** 对话 ID -> 用户最近一次响应这个对话的时刻 */
   threads: Map<string, number>;

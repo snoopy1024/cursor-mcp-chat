@@ -29,4 +29,3 @@ export declare function buildWaitingText(p: {
     waitCount: number;
     elapsedMs: number;
 }): string;
-//# sourceMappingURL=wait-policy.d.ts.map

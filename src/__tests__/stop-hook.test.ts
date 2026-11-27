@@ -4,7 +4,7 @@ import path from 'path';
 import { HubService } from '../server/hub/hub-service.js';
 import { ThreadStore } from '../server/hub/thread-store.js';
 import { PendingInstructionStore } from '../utils/pending-instruction-store.js';
-import { resumeFor } from '../hooks/stop-hook.js';
+import { resumeFor, toolPrefixFromArgs } from '../hooks/stop-hook.js';
 
 // 对话、队列、钩子路由都会落盘：每个用例用独立临时目录
 beforeEach(() => {
@@ -93,5 +93,14 @@ describe('stop 钩子（读真实对话数据）', () => {
     const replies = ThreadStore.messages(thread.id).filter((m) => m.kind === 'reply');
     expect(replies).toHaveLength(1);
     expect(replies[0]!.delivered).toBe(true);
+  });
+});
+
+describe('stop 钩子命令行：--tool-prefix', () => {
+  test('带上就取这个值；没带 / 缺值 / 含奇怪字符一律当没传', () => {
+    expect(toolPrefixFromArgs(['node', 'stop-hook.js', '--tool-prefix', 'cursor-mcp-chat'])).toBe('cursor-mcp-chat');
+    expect(toolPrefixFromArgs(['node', 'stop-hook.js'])).toBe('');
+    expect(toolPrefixFromArgs(['node', 'stop-hook.js', '--tool-prefix'])).toBe('');
+    expect(toolPrefixFromArgs(['node', 'stop-hook.js', '--tool-prefix', 'a b; rm -rf /'])).toBe('');
   });
 });

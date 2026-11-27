@@ -20,4 +20,3 @@ export interface CursorRunState {
 /** 纯函数：解析查询输出。没有这条记录（空输出）/ 格式不对 → undefined */
 export declare function parseRunState(raw: string | undefined): CursorRunState | undefined;
 export declare function lookupRunState(conversationId: string, dbPath?: string | undefined): Promise<CursorRunState | undefined>;
-//# sourceMappingURL=cursor-run-state.d.ts.map

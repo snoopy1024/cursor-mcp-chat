@@ -49,4 +49,3 @@ export class ConsumedWatcher {
         }
     }
 }
-//# sourceMappingURL=consumed-watcher.js.map

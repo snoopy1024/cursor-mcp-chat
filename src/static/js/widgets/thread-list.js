@@ -16,7 +16,7 @@ export function mountThreadList(root, ctx) {
   root.append(
     h('div', { class: 'tl-head' }, h('span', { class: 'tl-logo', 'aria-hidden': 'true' }), h('div', { class: 'tl-name', text: 'FeedBack' }), conn),
     list,
-    h('div', { class: 'tl-foot' }, sound, h('a', { href: '/legacy/', title: '回到旧版页面', text: '旧版' }))
+    h('div', { class: 'tl-foot' }, sound)
   );
   list.addEventListener('scroll', closeMenu, { passive: true });
 

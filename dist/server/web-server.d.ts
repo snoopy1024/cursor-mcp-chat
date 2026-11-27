@@ -2,7 +2,7 @@
  * MCP Feedback Collector - Web服务器实现
  */
 import { IncomingMessage, ServerResponse } from 'http';
-import { Config, FeedbackData, FeedbackSessionSnapshot } from '../types/index.js';
+import { Config, FeedbackSessionSnapshot } from '../types/index.js';
 import { PendingInstruction } from '../utils/pending-instruction-store.js';
 /** MCP Streamable HTTP transport 处理函数类型（被 mcp-server.ts 注入） */
 export type McpHttpHandler = (req: IncomingMessage, res: ServerResponse, parsedBody?: unknown) => Promise<void>;
@@ -18,12 +18,9 @@ export declare class WebServer {
     private isServerRunning;
     private portManager;
     private imageProcessor;
-    private imageToTextService;
     private sessionStorage;
     private mcpHttpHandler;
     private sessionTimers;
-    private consecutiveTimeouts;
-    private static readonly MAX_CONSECUTIVE_TIMEOUTS;
     private static readonly RESULT_RETENTION_MS;
     private static readonly HARD_CAP_MS;
     private static readonly FUSE_IDLE_MS;
@@ -58,10 +55,6 @@ export declare class WebServer {
      * 注入 MCP HTTP transport handler（由 mcp-server.ts 在启动 HTTP 模式时调用）
      */
     attachMcpTransport(handler: McpHttpHandler): void;
-    /**
-     * 解绑 MCP HTTP transport
-     */
-    detachMcpTransport(): void;
     /**
      * 设置Socket.IO事件处理
      */
@@ -120,10 +113,6 @@ export declare class WebServer {
      * 立即读取会话状态；若刚好越过 deadline，则主动执行一次超时收口。
      */
     pollFeedback(sessionId: string): FeedbackSessionSnapshot;
-    /**
-     * 旧版 API 兼容：保留直接等待的内部方法，新的 MCP 工具不调用它。
-     */
-    collectFeedback(workSummary: string, timeoutSeconds: number): Promise<FeedbackData[]>;
     private buildFeedbackSnapshot;
     /**
      * 反馈页面地址：就是服务根地址（如 http://localhost:18053），不带任何会话参数。
@@ -159,4 +148,3 @@ export declare class WebServer {
      */
     getPort(): number;
 }
-//# sourceMappingURL=web-server.d.ts.map

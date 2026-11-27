@@ -12,4 +12,3 @@ export declare function learnRoute(payload: HookPayload): void;
 export declare function resolveConversationThread(payload: HookPayload): ReturnType<typeof ThreadStore.get>;
 /** 这次工具调用属于哪些网页对话 */
 export declare function resolveThreadIds(payload: HookPayload): string[];
-//# sourceMappingURL=route-map.d.ts.map

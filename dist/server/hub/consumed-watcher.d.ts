@@ -26,4 +26,3 @@ export declare class ConsumedWatcher {
     /** 单次检查（公开给测试） */
     tick(): void;
 }
-//# sourceMappingURL=consumed-watcher.d.ts.map

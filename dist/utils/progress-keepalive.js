@@ -58,4 +58,3 @@ export function startProgressKeepalive(extra, totalSeconds, message, intervalMs 
     extra.signal.addEventListener('abort', stop, { once: true });
     return stop;
 }
-//# sourceMappingURL=progress-keepalive.js.map

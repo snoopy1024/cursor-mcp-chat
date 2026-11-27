@@ -6,4 +6,3 @@ export interface InjectResult {
 }
 export declare function buildContext(items: readonly PendingInstruction[]): string;
 export declare function injectQueued(payload: HookPayload): InjectResult;
-//# sourceMappingURL=inject-queued.d.ts.map

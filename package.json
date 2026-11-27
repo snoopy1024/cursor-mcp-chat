@@ -1,10 +1,10 @@
 {
-  "name": "mcp-feedback-collector",
+  "name": "cursor-mcp-chat",
   "version": "2.2.0",
-  "description": "基于Node.js的MCP反馈收集器 - 支持AI工作汇报和用户反馈收集",
+  "description": "Cursor 专用的 MCP 反馈收集器：AI 汇报进网页聊天页，你在页面里回复，AI 继续干活",
   "main": "dist/index.js",
   "bin": {
-    "mcp-feedback-collector": "dist/cli.js"
+    "cursor-mcp-chat": "dist/cli.js"
   },
   "type": "module",
   "engines": {
@@ -12,24 +12,12 @@
   },
   "keywords": [
     "mcp",
+    "cursor",
     "feedback",
-    "ai",
-    "chat",
-    "nodejs",
-    "model-context-protocol",
-    "claude",
-    "anthropic"
+    "model-context-protocol"
   ],
   "author": "MCP Feedback Collector Team",
   "license": "MIT",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/sanshao85/mcp-feedback-collector-web.git"
-  },
-  "homepage": "https://github.com/sanshao85/mcp-feedback-collector-web#readme",
-  "bugs": {
-    "url": "https://github.com/sanshao85/mcp-feedback-collector-web/issues"
-  },
   "scripts": {
     "build": "tsc && npm run copy-static",
     "copy-static": "node -e \"const fs=require('fs'); const path=require('path'); if(fs.existsSync('src/static')){fs.rmSync('dist/static',{recursive:true,force:true});fs.cpSync('src/static', 'dist/static', {recursive: true})}\"",
@@ -40,7 +28,6 @@
     "lint": "eslint src/ --ext .ts",
     "lint:fix": "eslint src/ --ext .ts --fix",
     "clean": "node -e \"const fs=require('fs'); if(fs.existsSync('dist')){fs.rmSync('dist', {recursive: true, force: true})}\"",
-    "prepare-release": "node scripts/prepare-release.cjs",
     "prepublishOnly": "npm run clean && npm run build"
   },
   "dependencies": {
@@ -55,7 +42,6 @@
     "find-free-port": "^2.0.0",
     "helmet": "^7.1.0",
     "jimp": "^0.22.10",
-    "node-fetch": "^3.3.2",
     "open": "^9.1.0",
     "socket.io": "^4.7.2",
     "tslib": "^2.8.1"
@@ -66,7 +52,6 @@
     "@types/express": "^4.17.17",
     "@types/jest": "^29.5.5",
     "@types/node": "^20.8.0",
-    "@types/node-fetch": "^2.6.6",
     "@typescript-eslint/eslint-plugin": "^6.7.0",
     "@typescript-eslint/parser": "^6.7.0",
     "eslint": "^8.50.0",
@@ -78,14 +63,6 @@
   "files": [
     "dist",
     "README.md",
-    "LICENSE",
-    "USER_GUIDE.md",
-    "CONFIGURATION.md",
-    "TROUBLESHOOTING.md",
-    "CURSOR_CONFIGURATION.md",
-    "ARCHITECTURE.md",
-    "DOCUMENTATION_INDEX.md",
-    "RELEASE_NOTES.md",
-    "REMOTE_SERVER_CONFIGURATION.md"
+    "LICENSE"
   ]
 }

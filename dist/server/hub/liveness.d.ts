@@ -31,4 +31,3 @@ export declare const Liveness: {
     isAlive(threadId: string, now?: number): boolean;
     clear(threadId: string): void;
 };
-//# sourceMappingURL=liveness.d.ts.map

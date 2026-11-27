@@ -35,4 +35,3 @@ export class ThreadSyncWatcher {
         }
     }
 }
-//# sourceMappingURL=thread-sync-watcher.js.map

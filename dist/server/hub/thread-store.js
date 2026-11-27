@@ -262,4 +262,3 @@ export function publicMessage(threadId, m) {
         })),
     };
 }
-//# sourceMappingURL=thread-store.js.map

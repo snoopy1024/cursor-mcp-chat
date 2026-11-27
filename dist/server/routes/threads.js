@@ -152,4 +152,3 @@ export function registerThreadRoutes(app, hub, onHumanActivity, processImages) {
         res.json({ success: true, text: msg.text, images });
     });
 }
-//# sourceMappingURL=threads.js.map

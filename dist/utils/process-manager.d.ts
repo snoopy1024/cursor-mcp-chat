@@ -14,8 +14,6 @@ export interface ProcessInfo {
  */
 export declare class ProcessManager {
     private readonly isWindows;
-    private readonly isMacOS;
-    private readonly isLinux;
     /**
      * 获取占用指定端口的进程信息
      */
@@ -74,4 +72,3 @@ export declare class ProcessManager {
     waitForPortRelease(port: number, maxWait?: number): Promise<boolean>;
 }
 export declare const processManager: ProcessManager;
-//# sourceMappingURL=process-manager.d.ts.map

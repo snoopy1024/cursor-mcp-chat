@@ -2,15 +2,16 @@
  * MCP Feedback Collector - 端口管理工具
  */
 import { createServer } from 'net';
-import { MCPError } from '../types/index.js';
+import http from 'http';
+import { APP_NAME, DEFAULT_WEB_PORT, MCPError } from '../types/index.js';
 import { logger } from './logger.js';
 import { processManager } from './process-manager.js';
 /**
  * 端口管理器
  */
 export class PortManager {
-    PORT_RANGE_START = 5000;
-    PORT_RANGE_END = 5019;
+    PORT_RANGE_START = DEFAULT_WEB_PORT;
+    PORT_RANGE_END = DEFAULT_WEB_PORT + 19;
     MAX_RETRIES = 20;
     /**
      * 检查端口是否可用（增强版本）
@@ -89,6 +90,11 @@ export class PortManager {
         }
         // 3. 检查是否是自己的进程
         if (processManager.isOwnProcess(processInfo)) {
+            // 对方还在正常响应 = 这是另一个 Cursor 窗口里正在干活的实例，绝不能杀（杀了它正在等的对话就断了）
+            if (await this.isLiveInstance(port)) {
+                logger.info(`端口 ${port} 上是另一个正在运行的实例（多半是另一个 Cursor 窗口），不终止它，改用其他端口`);
+                return await this.findAlternativePort(port);
+            }
             logger.info(`发现自己的僵尸进程，尝试清理: PID ${processInfo.pid}`);
             if (await processManager.forceReleasePort(port)) {
                 logger.info(`成功清理僵尸进程，端口 ${port} 已释放`);
@@ -114,6 +120,34 @@ export class PortManager {
         // 5. 无法清理，寻找其他端口
         logger.warn(`无法清理端口 ${port} (进程: ${processInfo.name})，寻找其他可用端口`);
         return await this.findAlternativePort(port);
+    }
+    /**
+     * 这个端口上是不是一个正在正常响应的本应用实例（GET /api/version 返回 app = APP_NAME）。
+     * 只有答不上来的才算僵尸，才轮得到清理。
+     */
+    isLiveInstance(port, timeoutMs = 1500) {
+        return new Promise((resolve) => {
+            const req = http.get({ host: '127.0.0.1', port, path: '/api/version', timeout: timeoutMs }, (res) => {
+                let body = '';
+                res.setEncoding('utf8');
+                res.on('data', (chunk) => { body += chunk; if (body.length > 4096)
+                    req.destroy(); });
+                res.on('end', () => {
+                    try {
+                        const info = JSON.parse(body);
+                        // 升级前的旧版没有 app 字段，只回 { version, timestamp }：同样认作活着的自己，免得新旧版本同时开着时新的把旧的杀了
+                        const isLegacy = info?.app === undefined && typeof info?.version === 'string' && typeof info?.timestamp === 'string';
+                        resolve(info?.app === APP_NAME || isLegacy);
+                    }
+                    catch {
+                        resolve(false);
+                    }
+                });
+                res.on('error', () => resolve(false));
+            });
+            req.on('timeout', () => { req.destroy(); resolve(false); });
+            req.on('error', () => resolve(false));
+        });
     }
     /**
      * 寻找替代端口
@@ -177,44 +211,6 @@ export class PortManager {
             rangeEnd: this.PORT_RANGE_END,
             maxRetries: this.MAX_RETRIES
         });
-    }
-    /**
-     * 获取端口信息
-     */
-    async getPortInfo(port) {
-        const available = await this.isPortAvailable(port);
-        return {
-            port,
-            available,
-            // TODO: 添加PID检测（需要跨平台实现）
-            pid: undefined
-        };
-    }
-    /**
-     * 获取端口范围内的所有端口状态
-     */
-    async getPortRangeStatus() {
-        const results = [];
-        for (let port = this.PORT_RANGE_START; port <= this.PORT_RANGE_END; port++) {
-            const info = await this.getPortInfo(port);
-            results.push(info);
-        }
-        return results;
-    }
-    /**
-     * 清理僵尸进程（跨平台实现）
-     */
-    async cleanupZombieProcesses() {
-        logger.info('开始清理僵尸进程...');
-        try {
-            // TODO: 实现跨平台的进程清理
-            // Windows: tasklist, taskkill
-            // Unix/Linux: ps, kill
-            logger.info('僵尸进程清理完成');
-        }
-        catch (error) {
-            logger.warn('清理僵尸进程时出错:', error);
-        }
     }
     /**
      * 强制使用指定端口
@@ -299,23 +295,4 @@ export class PortManager {
             logger.warn(`无法终止占用端口 ${port} 的进程: ${processInfo.pid}`);
         }
     }
-    /**
-     * 强制释放端口（杀死占用进程）
-     */
-    async forceReleasePort(port) {
-        logger.warn(`强制释放端口: ${port}`);
-        try {
-            // TODO: 实现跨平台的进程杀死
-            // 1. 找到占用端口的进程PID
-            // 2. 杀死该进程
-            // 3. 等待端口释放
-            await this.waitForPortRelease(port, 3000);
-            logger.info(`端口 ${port} 强制释放成功`);
-        }
-        catch (error) {
-            logger.error(`强制释放端口 ${port} 失败:`, error);
-            throw new MCPError(`Failed to force release port ${port}`, 'FORCE_RELEASE_FAILED', error);
-        }
-    }
 }
-//# sourceMappingURL=port-manager.js.map

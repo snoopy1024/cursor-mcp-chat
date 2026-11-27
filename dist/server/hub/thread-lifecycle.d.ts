@@ -11,4 +11,3 @@ import { ThreadMeta } from './thread-store.js';
  * 其它状态不动。返回改动后的线程；没改动返回 undefined。
  */
 export declare function stopThread(thread: ThreadMeta, now?: number): ThreadMeta | undefined;
-//# sourceMappingURL=thread-lifecycle.d.ts.map

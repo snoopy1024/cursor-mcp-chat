@@ -1,1 +1,0 @@
-{"version":3,"file":"hook-io.d.ts","sourceRoot":"","sources":["../../src/hooks/hook-io.ts"],"names":[],"mappings":"AAKA,MAAM,MAAM,WAAW,GAAG,MAAM,CAAC,MAAM,EAAE,OAAO,CAAC,CAAC;AAElD,qDAAqD;AACrD,wBAAgB,eAAe,IAAI,OAAO,CAAC,WAAW,CAAC,CAuBtD;AAED,wBAAgB,eAAe,CAAC,MAAM,EAAE,MAAM,CAAC,MAAM,EAAE,OAAO,CAAC,GAAG,IAAI,CAErE"}

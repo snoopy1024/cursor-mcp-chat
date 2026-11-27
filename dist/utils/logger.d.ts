@@ -26,17 +26,9 @@ declare class Logger {
      */
     setMCPLogLevel(level: MCPLogLevel): void;
     /**
-     * 获取MCP日志级别
-     */
-    getMCPLogLevel(): MCPLogLevel;
-    /**
      * 设置MCP日志回调函数
      */
     setMCPLogCallback(callback: (message: MCPLogMessage) => void): void;
-    /**
-     * 清除MCP日志回调函数
-     */
-    clearMCPLogCallback(): void;
     /**
      * 启用文件日志记录
      */
@@ -102,18 +94,6 @@ declare class Logger {
      */
     mcpNotice(message: string, data?: unknown): void;
     /**
-     * 发送MCP警告级别日志
-     */
-    mcpWarning(message: string, data?: unknown): void;
-    /**
-     * 发送MCP错误级别日志
-     */
-    mcpError(message: string, data?: unknown): void;
-    /**
-     * 发送MCP关键级别日志
-     */
-    mcpCritical(message: string, data?: unknown): void;
-    /**
      * 发送服务器启动信息到MCP客户端
      */
     mcpServerStarted(port: number, url: string): void;
@@ -121,11 +101,6 @@ declare class Logger {
      * 发送反馈页面创建信息到MCP客户端
      */
     mcpFeedbackPageCreated(sessionId: string, feedbackUrl: string, timeoutSeconds: number): void;
-    /**
-     * 发送工具调用开始信息到MCP客户端
-     */
-    mcpToolCallStarted(toolName: string, params: unknown): void;
 }
 export declare const logger: Logger;
 export type { LogLevel };
-//# sourceMappingURL=logger.d.ts.map

@@ -101,4 +101,3 @@ export async function pickPaths(kind, deps = {}) {
         throw new Error(result.stderr.trim() || `选择框异常退出（${result.code}）`);
     return parsePickerOutput(result.stdout);
 }
-//# sourceMappingURL=native-picker.js.map

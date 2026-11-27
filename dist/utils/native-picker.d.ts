@@ -34,4 +34,3 @@ export declare function pickPaths(kind: PickKind, deps?: {
     platform?: NodeJS.Platform;
     run?: Runner;
 }): Promise<string[]>;
-//# sourceMappingURL=native-picker.d.ts.map

@@ -4,7 +4,6 @@
  */
 
 import Jimp from 'jimp';
-import { promises as fs } from 'fs';
 import { MCPError, ImageData } from '../types/index.js';
 import { logger } from './logger.js';
 
@@ -269,35 +268,6 @@ export class ImageProcessor {
     
     logger.info(`成功处理 ${results.length}/${images.length} 张图片`);
     return results;
-  }
-
-  /**
-   * 生成图片缩略图
-   */
-  async generateThumbnail(base64Data: string, size: number = 150): Promise<string> {
-    try {
-      const base64Content = base64Data.replace(/^data:image\/[^;]+;base64,/, '');
-      const buffer = Buffer.from(base64Content, 'base64');
-
-      // 使用 Jimp 生成缩略图
-      const image = await Jimp.read(buffer);
-
-      // 裁剪为正方形并调整大小
-      const thumbnail = image
-        .cover(size, size) // 类似 Sharp 的 fit: 'cover'
-        .quality(80);
-
-      const thumbnailBuffer = await thumbnail.getBufferAsync(Jimp.MIME_JPEG);
-
-      return `data:image/jpeg;base64,${thumbnailBuffer.toString('base64')}`;
-    } catch (error) {
-      logger.error('生成缩略图失败:', error);
-      throw new MCPError(
-        'Failed to generate thumbnail',
-        'THUMBNAIL_ERROR',
-        error
-      );
-    }
   }
 
   /**

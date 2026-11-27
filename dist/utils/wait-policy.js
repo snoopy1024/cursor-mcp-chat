@@ -37,4 +37,3 @@ export function buildWaitingText(p) {
         '只有工具结果里明确写着“用户长时间未响应，任务结束”，或用户明确说结束，才可以结束。',
     ].join('\n');
 }
-//# sourceMappingURL=wait-policy.js.map

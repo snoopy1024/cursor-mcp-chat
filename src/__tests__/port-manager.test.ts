@@ -3,8 +3,11 @@
  */
 
 import { jest } from '@jest/globals';
+import http from 'http';
+import net from 'net';
 import { PortManager } from '../utils/port-manager.js';
-import { MCPError } from '../types/index.js';
+import { processManager } from '../utils/process-manager.js';
+import { APP_NAME, MCPError } from '../types/index.js';
 
 describe('端口管理器', () => {
   let portManager: PortManager;
@@ -77,38 +80,6 @@ describe('端口管理器', () => {
     });
   });
 
-  describe('getPortInfo', () => {
-    test('应该返回端口信息', async () => {
-      const port = 65430;
-      const info = await portManager.getPortInfo(port);
-      
-      expect(info).toMatchObject({
-        port: port,
-        available: expect.any(Boolean),
-        pid: undefined // 当前实现中PID检测未实现
-      });
-    });
-  });
-
-  describe('getPortRangeStatus', () => {
-    test('应该返回端口范围状态', async () => {
-      const status = await portManager.getPortRangeStatus();
-      
-      expect(Array.isArray(status)).toBe(true);
-      expect(status.length).toBe(20); // 5000-5019 共20个端口
-      
-      for (const info of status) {
-        expect(info).toMatchObject({
-          port: expect.any(Number),
-          available: expect.any(Boolean),
-          pid: undefined
-        });
-        expect(info.port).toBeGreaterThanOrEqual(5000);
-        expect(info.port).toBeLessThanOrEqual(5019);
-      }
-    });
-  });
-
   describe('waitForPortRelease', () => {
     test('应该在端口可用时立即返回', async () => {
       const port = 65429;
@@ -155,6 +126,84 @@ describe('端口管理器', () => {
       
       // 恢复原方法
       portManager.isPortAvailable = originalIsPortAvailable;
+    });
+  });
+
+  describe('多窗口：不能杀另一个正在运行的实例', () => {
+    const closers: Array<() => Promise<void>> = [];
+    afterEach(async () => {
+      jest.restoreAllMocks();
+      while (closers.length) await closers.pop()!();
+    });
+
+    const listenHttp = (handler: http.RequestListener): Promise<number> =>
+      new Promise((resolve) => {
+        const server = http.createServer(handler);
+        server.listen(0, () => {
+          closers.push(() => new Promise((r) => { server.close(() => r()); (server as any).closeAllConnections?.(); }));
+          resolve((server.address() as net.AddressInfo).port);
+        });
+      });
+
+    const ownProcess = { pid: 4242, name: 'node', command: 'node /x/node_modules/cursor-mcp-chat/dist/cli.js' };
+
+    test('isLiveInstance：/api/version 回答 app = 本应用才算活着的自己', async () => {
+      const mine = await listenHttp((_req, res) => res.end(JSON.stringify({ app: APP_NAME, version: '1' })));
+      const other = await listenHttp((_req, res) => res.end(JSON.stringify({ app: 'something-else' })));
+      const notJson = await listenHttp((_req, res) => res.end('<html>hi</html>'));
+      expect(await portManager.isLiveInstance(mine)).toBe(true);
+      expect(await portManager.isLiveInstance(other)).toBe(false);
+      expect(await portManager.isLiveInstance(notJson)).toBe(false);
+    });
+
+    test('isLiveInstance：升级前旧版的响应（只有 version + timestamp）也认作活着的自己', async () => {
+      const legacy = await listenHttp((_req, res) => res.end(JSON.stringify({ version: '2.2.0', timestamp: '2026-11-27T00:00:00Z' })));
+      const unrelated = await listenHttp((_req, res) => res.end(JSON.stringify({ version: 3 })));
+      expect(await portManager.isLiveInstance(legacy)).toBe(true);
+      expect(await portManager.isLiveInstance(unrelated)).toBe(false);
+    });
+
+    test('isLiveInstance：没人监听 / 连上就断开 = 不是活的', async () => {
+      const closed = await listenHttp((_req, res) => res.end('{}'));
+      await closers.pop()!();
+      expect(await portManager.isLiveInstance(closed)).toBe(false);
+
+      const rude = await new Promise<number>((resolve) => {
+        const server = net.createServer((sock) => sock.destroy());
+        server.listen(0, () => {
+          closers.push(() => new Promise((r) => server.close(() => r())));
+          resolve((server.address() as net.AddressInfo).port);
+        });
+      });
+      expect(await portManager.isLiveInstance(rude)).toBe(false);
+    });
+
+    test('端口上是另一个窗口里还在响应的实例：绝不终止它，改用别的端口', async () => {
+      const port = await listenHttp((_req, res) => res.end(JSON.stringify({ app: APP_NAME })));
+      jest.spyOn(processManager, 'getPortProcess').mockResolvedValue(ownProcess);
+      const kill = jest.spyOn(processManager, 'forceReleasePort').mockResolvedValue(true);
+
+      const chosen = await portManager.resolvePortConflict(port);
+
+      expect(kill).not.toHaveBeenCalled();
+      expect(chosen).not.toBe(port);
+    });
+
+    test('端口上是答不上话的僵尸（长得像自己）：照旧清理后沿用这个端口', async () => {
+      const zombie = await new Promise<number>((resolve) => {
+        const server = net.createServer((sock) => sock.destroy());
+        server.listen(0, () => {
+          closers.push(() => new Promise((r) => server.close(() => r())));
+          resolve((server.address() as net.AddressInfo).port);
+        });
+      });
+      jest.spyOn(processManager, 'getPortProcess').mockResolvedValue(ownProcess);
+      const kill = jest.spyOn(processManager, 'forceReleasePort').mockResolvedValue(true);
+
+      const chosen = await portManager.resolvePortConflict(zombie);
+
+      expect(kill).toHaveBeenCalledWith(zombie);
+      expect(chosen).toBe(zombie);
     });
   });
 });
