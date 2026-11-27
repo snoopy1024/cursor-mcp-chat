@@ -16,6 +16,7 @@ import { toast } from './toast.js';
 export function createPathAttachments(root, onChange) {
   const byThread = new Map(); // threadId -> refs[]
   let current = null;
+  let picking = false; // 系统选择框正开着
 
   const listOf = (id) => byThread.get(id) ?? [];
 
@@ -83,15 +84,20 @@ export function createPathAttachments(root, onChange) {
       return true;
     },
 
-    /** 弹出系统选择框选文件 / 文件夹 */
+    /** 弹出系统选择框选文件 / 文件夹。框要 2~3 秒才出来，期间给个提示；框开着的时候不让重复点 */
     async pick(kind) {
+      if (picking) return toast('选择框已经打开了，请在弹出的窗口里操作');
+      picking = true;
       const threadId = current;
+      toast('正在打开系统选择框…（要等 2~3 秒）', 'info', 3500);
       try {
         const { cancelled, items } = await api.pickPaths(kind);
         if (cancelled || !items.length) return;
         add(threadId, items);
       } catch (e) {
         toast(e.message, 'error');
+      } finally {
+        picking = false;
       }
     },
   };
