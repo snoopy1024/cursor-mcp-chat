@@ -30,6 +30,7 @@ import { ThreadStore } from './hub/thread-store.js';
 import { HEARTBEAT_MS, Liveness } from './hub/liveness.js';
 import { ActivityWriter, loadActivity } from './hub/activity-store.js';
 import { registerThreadRoutes } from './routes/threads.js';
+import { registerPathRoutes } from './routes/paths.js';
 /**
  * Web服务器类
  */
@@ -286,6 +287,8 @@ export class WebServer {
         });
         // 聊天页的对话线程接口
         registerThreadRoutes(this.app, this.hub, (threadId) => this.markHumanActivity(threadId), (images) => this.imageProcessor.processImages(images));
+        // 文件 / 文件夹路径附件：核对路径、弹系统选择框（只允许本机调用）
+        registerPathRoutes(this.app);
         // 版本信息API
         this.app.get('/api/version', (req, res) => {
             res.json({

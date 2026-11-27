@@ -3,8 +3,10 @@
 // ✕ 删整张卡片，最右边的 ↑ 才真正发出。
 import { store, activeThread } from '../core/state.js';
 import { staged } from '../core/staged.js';
+import { joinPaths, splitPaths } from '../core/path-refs.js';
 import { h } from '../core/utils.js';
 import { openLightbox } from './lightbox.js';
+import { renderPathChips } from './path-chip.js';
 
 const SEND_TITLE = {
   reply: '作为回复发给 AI',
@@ -78,8 +80,22 @@ export function mountStaging(root, { onSend, getMode, isBusy }) {
     );
   }
 
+  // 文字末尾的“附带路径”段画成卡片，点 × 只删这一个路径（正文不动）
+  function pathChips(threadId, item, { body, refs }, beforeRemove) {
+    if (!refs.length) return null;
+    const strip = h('div', { class: 'pchips stg-paths' });
+    renderPathChips(strip, refs, {
+      onRemove: (ref) => {
+        beforeRemove?.();
+        staged.update(threadId, item.id, { text: joinPaths(body, refs.filter((r) => r.path !== ref.path)) });
+      },
+    });
+    return strip;
+  }
+
   function card(threadId, item, mode) {
     const busy = isBusy(item.id);
+    const parts = splitPaths(item.text);
     const send = h('button', {
       class: 'stg-send',
       type: 'button',
@@ -88,13 +104,13 @@ export function mountStaging(root, { onSend, getMode, isBusy }) {
       disabled: busy || mode === 'none' || mode === 'offline',
       onClick: () => onSend(item),
     });
-    const text = item.text
-      ? h('div', { class: 'stg-text', title: '点击修改', text: item.text, onClick: () => startEdit(item.id) })
+    const text = parts.body
+      ? h('div', { class: 'stg-text', title: '点击修改', text: parts.body, onClick: () => startEdit(item.id) })
       : null;
     return h(
       'div',
       { class: `stg-card${busy ? ' is-busy' : ''}` },
-      h('div', { class: 'stg-main' }, thumbs(threadId, item), text),
+      h('div', { class: 'stg-main' }, thumbs(threadId, item), pathChips(threadId, item, parts), text),
       h(
         'div',
         { class: 'stg-actions' },
@@ -106,8 +122,9 @@ export function mountStaging(root, { onSend, getMode, isBusy }) {
   }
 
   function editor(threadId, item) {
-    const ta = h('textarea', { class: 'stg-edit', rows: '1', spellcheck: 'false', placeholder: '写点文字（可以留空，只发图片）' });
-    ta.value = editingDraft ?? item.text;
+    const ta = h('textarea', { class: 'stg-edit', rows: '1', spellcheck: 'false', placeholder: '写点文字（可以留空，只发图片或路径）' });
+    const parts = splitPaths(item.text); // 编辑的只是正文，路径段原样保留
+    ta.value = editingDraft ?? parts.body;
 
     const autosize = () => {
       ta.style.height = 'auto';
@@ -116,7 +133,7 @@ export function mountStaging(root, { onSend, getMode, isBusy }) {
     const finish = (save) => {
       editingId = null;
       editingDraft = null;
-      if (save) staged.update(threadId, item.id, { text: ta.value }); // 文字和图片都没了就等于删除
+      if (save) staged.update(threadId, item.id, { text: joinPaths(ta.value, parts.refs) }); // 文字、图片、路径都没了就等于删除
       render(true);
     };
 
@@ -140,7 +157,13 @@ export function mountStaging(root, { onSend, getMode, isBusy }) {
     return h(
       'div',
       { class: 'stg-card is-editing' },
-      h('div', { class: 'stg-main' }, thumbs(threadId, item, () => (editingDraft = ta.value)), ta),
+      h(
+        'div',
+        { class: 'stg-main' },
+        thumbs(threadId, item, () => (editingDraft = ta.value)),
+        pathChips(threadId, item, parts, () => (editingDraft = ta.value)),
+        ta
+      ),
       h('div', { class: 'stg-actions' }, iconBtn('✓', '保存（Enter）', () => finish(true)), iconBtn('↩', '取消（Esc）', () => finish(false))),
     );
   }

@@ -1,0 +1,50 @@
+/* 路径卡片：[图标块] 文件名 / 所在目录 [×]。输入框、待发送区、聊天消息里通用 */
+.pchip {
+  display: inline-flex; align-items: center; gap: 10px;
+  max-width: min(100%, 300px); min-width: 0;
+  padding: 6px 10px 6px 7px;
+  border: 1px solid var(--border); border-radius: 14px;
+  background: var(--bg-elev); color: var(--text);
+  cursor: pointer; user-select: none;
+  transition: background 0.15s, border-color 0.15s;
+}
+.pchip:hover { background: var(--hover); border-color: var(--text-faint); }
+.pchip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.pchip-ic {
+  flex: none; display: grid; place-items: center;
+  width: 32px; height: 32px; border-radius: 9px;
+  background: rgba(106, 167, 255, 0.16); color: var(--info);
+}
+.pchip.is-folder .pchip-ic { background: rgba(229, 165, 75, 0.18); color: var(--warn); }
+
+.pchip-txt { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.pchip-name, .pchip-dir { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pchip-name { font-size: 13.5px; line-height: 1.35; font-weight: 500; }
+.pchip-dir { font-size: 12px; line-height: 1.3; color: var(--text-faint); }
+
+.pchip-x {
+  flex: none; width: 22px; height: 22px; padding: 0; margin-left: 2px;
+  border: none; border-radius: 50%; background: none;
+  color: var(--text-faint); font-size: 16px; line-height: 22px;
+}
+.pchip-x:hover { background: var(--active); color: var(--danger); }
+
+/* 一排卡片 */
+.pchips { display: flex; flex-wrap: wrap; gap: 8px; }
+/* 输入框里：在文字上方 */
+.cp-paths { padding: 6px 8px 4px; }
+/* 聊天里用户消息：靠右，在气泡上方 */
+.msg.user .pchips { justify-content: flex-end; margin-bottom: 6px; }
+/* 待发送卡片里：右边还有 ✎ × ↑ 三个按钮，地方窄，用紧凑版（只留名字，完整路径看悬停提示） */
+.stg-paths { padding-top: 2px; }
+.stg-paths .pchip { gap: 8px; padding: 4px 6px 4px 5px; border-radius: 11px; }
+.stg-paths .pchip-ic { width: 24px; height: 24px; border-radius: 7px; }
+.stg-paths .pchip-ic svg { width: 15px; height: 15px; }
+.stg-paths .pchip-dir { display: none; }
+/* 很窄的屏（手机竖屏）：带路径的卡片换行，路径卡占满一行，✎ × ↑ 放到下一行靠右 */
+@media (max-width: 340px) {
+  .stg-card:has(.stg-paths:not(.hidden)) { flex-wrap: wrap; row-gap: 4px; }
+  .stg-card:has(.stg-paths:not(.hidden)) .stg-main { flex: 1 1 100%; }
+  .stg-card:has(.stg-paths:not(.hidden)) .stg-actions { margin-left: auto; }
+}

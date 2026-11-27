@@ -16,8 +16,11 @@ import { MAX_IMAGES } from '../core/limits.js';
 import { OFFLINE_NOTE, composerMode, composerPlaceholder, offlineReason } from '../core/thread-state.js';
 import { icon } from '../core/icons.js';
 import { h } from '../core/utils.js';
+import { MAX_MESSAGE_CHARS, baseName, fromFileUri, joinPaths, parsePathText, splitPaths } from '../core/path-refs.js';
 import { createAttachments } from './image-attachments.js';
+import { createPathAttachments } from './path-attachments.js';
 import { mountStaging } from './staging.js';
+import { openMenu } from './thread-menu.js';
 import { toast } from './toast.js';
 
 const DRAFT_PREFIX = 'cf_draft_';
@@ -26,18 +29,24 @@ const END_QUEUE_TEXT = '用户希望结束本次对话：请在当前任务做�
 const ACK_TIMEOUT_MS = 20000; // 回复发出后这么久还没收到服务端确认，就当发送失败
 const NO_CONNECTION = '连接中断，请等待重连后重试';
 const OFFLINE_FAIL = 'AI 已不在等你，请回到 Cursor 发一条消息后再重试';
+const NO_PATH_HINT = '网页拿不到拖进来的文件的本地路径，没法直接添加。请点 + 选择文件 / 文件夹，或把路径粘贴进输入框';
 const canSend = (m) => m === 'reply' || m === 'queue';
 
 export function mountComposer(root, ctx) {
   const previews = h('div', { class: 'cp-previews hidden' });
+  const pathsRoot = h('div', { class: 'pchips cp-paths hidden' }); // 文件 / 文件夹路径卡片（见 path-attachments.js）
   const ta = h('textarea', { class: 'cp-ta', rows: '1', spellcheck: 'false' });
   const fileInput = h('input', { type: 'file', accept: 'image/*', multiple: true, class: 'hidden' });
-  const attachBtn = h('button', { class: 'cp-tool', type: 'button', title: '添加图片（也可直接粘贴 / 拖拽）', 'aria-label': '添加图片' }, icon('plus', 20));
+  const attachBtn = h(
+    'button',
+    { class: 'cp-tool', type: 'button', title: '添加图片、文件或文件夹（图片可直接粘贴 / 拖拽，路径可直接粘贴）', 'aria-label': '添加附件' },
+    icon('plus', 20)
+  );
   const hint = h('div', { class: 'cp-hint' });
   const offlineNote = h('div', { class: 'cp-offline hidden', role: 'status' });
   const sendBtn = h('button', { class: 'cp-send', type: 'button' }, icon('arrowUp', 18));
   // 文字在上，下面一行工具栏：左边 +，右边发送（像 ChatGPT）
-  const boxEl = h('div', { class: 'cp-box' }, previews, ta, h('div', { class: 'cp-bar' }, attachBtn, sendBtn));
+  const boxEl = h('div', { class: 'cp-box' }, pathsRoot, previews, ta, h('div', { class: 'cp-bar' }, attachBtn, sendBtn));
 
   const chipContinue = h('button', { class: 'cp-chip', type: 'button', text: '继续' });
   const chipEnd = h('button', { class: 'cp-chip', type: 'button', text: '结束对话' });
@@ -56,6 +65,7 @@ export function mountComposer(root, ctx) {
   const lastSent = {}; // threadId -> 上一条发送的文字，用 ↑ 召回
 
   const attachments = createAttachments(previews, () => sync());
+  const pathRefs = createPathAttachments(pathsRoot, () => sync());
   const stagingUi = mountStaging(stagingRoot, {
     onSend: (item) => deliverStaged(item),
     getMode: () => mode(),
@@ -79,7 +89,7 @@ export function mountComposer(root, ctx) {
     const m = mode();
     const reason = offlineReason(activeThread());
     const open = canSend(m);
-    const hasContent = !!ta.value.trim() || attachments.count() > 0;
+    const hasContent = !!ta.value.trim() || attachments.count() > 0 || pathRefs.count() > 0;
     boxEl.classList.toggle('is-queue', m === 'queue');
     boxEl.classList.toggle('is-offline', m === 'offline');
     ta.disabled = !open;
@@ -131,6 +141,7 @@ export function mountComposer(root, ctx) {
     const id = store.get('activeId');
     ta.value = id ? localStorage.getItem(DRAFT_PREFIX + id) || '' : '';
     attachments.clear();
+    pathRefs.switchTo(id); // 路径卡片按对话各存一份，切回来还在
     autosize();
     sync();
   }
@@ -143,9 +154,12 @@ export function mountComposer(root, ctx) {
     if (!t || !canSend(mode()) || busy || uploading) return;
 
     const own = opts.text === undefined;
-    const text = (opts.text ?? ta.value).trim();
+    const body = (opts.text ?? ta.value).trim();
     const images = own ? attachments.list() : [];
-    if (!text && !images.length) return;
+    const paths = own ? pathRefs.list() : [];
+    if (!body && !images.length && !paths.length) return;
+    const text = joinPaths(body, paths); // 路径作为文字附在末尾，AI 自己去读
+    if (paths.length && text.length > MAX_MESSAGE_CHARS) return toast(`文字加路径超过 ${MAX_MESSAGE_CHARS} 字了，请精简一下`, 'error');
 
     const job = { threadId: t.id, text, images, end: !!opts.end };
     const item = outbox.add(t.id, {
@@ -154,7 +168,7 @@ export function mountComposer(root, ctx) {
       retry: () => deliver(job),
     });
     job.id = item.id;
-    lastSent[t.id] = text;
+    lastSent[t.id] = body;
     if (own) clearInput();
     deliver(job);
   }
@@ -207,6 +221,7 @@ export function mountComposer(root, ctx) {
   function clearInput() {
     ta.value = '';
     attachments.clear();
+    pathRefs.clear();
     saveDraft();
     autosize();
     sync();
@@ -215,9 +230,12 @@ export function mountComposer(root, ctx) {
   // 把输入框里的内容（文字 + 图片）放进待发送区（还没发出去，可以继续改）
   async function stage() {
     const t = activeThread();
-    const text = ta.value.trim();
+    const body = ta.value.trim();
     const images = attachments.list();
-    if (!t || !canSend(mode()) || uploading || (!text && !images.length)) return;
+    const paths = pathRefs.list();
+    if (!t || !canSend(mode()) || uploading || (!body && !images.length && !paths.length)) return;
+    const text = joinPaths(body, paths);
+    if (paths.length && text.length > MAX_MESSAGE_CHARS) return toast(`文字加路径超过 ${MAX_MESSAGE_CHARS} 字了，请精简一下`, 'error');
 
     const threadId = t.id;
     const refs = await uploadAttachments(threadId, images);
@@ -225,7 +243,11 @@ export function mountComposer(root, ctx) {
     staged.add(threadId, { text, images: refs });
 
     if (store.get('activeId') === threadId) clearInput();
-    else localStorage.removeItem(DRAFT_PREFIX + threadId); // 上传期间切走了：别动现在这个对话的输入框
+    else {
+      // 上传期间切走了：别动现在这个对话的输入框，只清原来那个对话的草稿和路径卡片
+      localStorage.removeItem(DRAFT_PREFIX + threadId);
+      pathRefs.clear(threadId);
+    }
   }
 
   // 点待发送卡片的 ↑：真正发出去
@@ -244,7 +266,7 @@ export function mountComposer(root, ctx) {
         const images = await Promise.all(item.images.map(urlToImageData));
         busy = true;
         inflight = { staged: true, threadId, id: item.id };
-        lastSent[threadId] = item.text;
+        lastSent[threadId] = splitPaths(item.text).body; // ↑ 召回时只召回正文，路径段不带回输入框
         // 服务端确认后在 reply:ack 里把这张卡片移出待发送区；输入框里的草稿不动
         const sent = ctx.sendReply({ threadId, sessionId: t.waitingSessionId, text: item.text, images, end: false });
         if (!sent) return onReplyError(NO_CONNECTION);
@@ -252,7 +274,7 @@ export function mountComposer(root, ctx) {
         return;
       }
       await api.queue(threadId, item.text, item.images);
-      lastSent[threadId] = item.text;
+      lastSent[threadId] = splitPaths(item.text).body; // ↑ 召回时只召回正文，路径段不带回输入框
       staged.remove(threadId, item.id);
     } catch (e) {
       toast(e.message || '发送失败', 'error');
@@ -329,18 +351,38 @@ export function mountComposer(root, ctx) {
     if (files.length) {
       e.preventDefault();
       attachments.addFiles(files);
+      return;
     }
+    // 粘贴的是路径（Cursor / Finder 里“复制路径”）：服务端核对确实存在就变成文件卡片；不存在就当普通文字照常粘进去
+    const text = e.clipboardData?.getData('text/plain') || '';
+    if (!parsePathText(text)) return;
+    e.preventDefault();
+    const [from, to] = [ta.selectionStart, ta.selectionEnd];
+    pathRefs.addFromText(text).then((ok) => {
+      if (ok) return;
+      ta.setRangeText(text, from, to, 'end');
+      ta.dispatchEvent(new Event('input'));
+    });
   });
 
-  attachBtn.addEventListener('click', () => fileInput.click());
+  // + ：图片走浏览器选择框；文件 / 文件夹由服务端弹系统选择框，只拿路径，不上传
+  attachBtn.addEventListener('click', () =>
+    openMenu(attachBtn, [
+      { label: '添加图片', icon: 'image', onClick: () => fileInput.click() },
+      { label: '选择文件…', icon: 'file', onClick: () => pathRefs.pick('file') },
+      { label: '选择文件夹…', icon: 'folder', onClick: () => pathRefs.pick('folder') },
+    ])
+  );
   fileInput.addEventListener('change', () => {
     attachments.addFiles(fileInput.files);
     fileInput.value = '';
   });
 
-  // 全页拖拽图片
+  // 全页拖拽：图片（Files）；从 Cursor 文件树拖入的文件 / 文件夹带着 file:// 链接，变成路径卡片
   let dragDepth = 0;
-  const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
+  const dragTypes = (e) => [...(e.dataTransfer?.types || [])];
+  const hasFiles = (e) => dragTypes(e).includes('Files');
+  const hasLink = (e) => dragTypes(e).includes('text/uri-list');
   document.addEventListener('dragenter', (e) => {
     if (!hasFiles(e)) return;
     dragDepth++;
@@ -351,13 +393,43 @@ export function mountComposer(root, ctx) {
     dragDepth = Math.max(0, dragDepth - 1);
     if (!dragDepth) dropOverlay.classList.remove('show');
   });
-  document.addEventListener('dragover', (e) => hasFiles(e) && e.preventDefault());
+  document.addEventListener('dragover', (e) => (hasFiles(e) || hasLink(e)) && e.preventDefault());
   document.addEventListener('drop', (e) => {
-    if (!hasFiles(e)) return;
+    if (!hasFiles(e) && !hasLink(e)) return;
     e.preventDefault();
     dragDepth = 0;
     dropOverlay.classList.remove('show');
-    if (canSend(mode())) attachments.addFiles(e.dataTransfer.files);
+    if (!canSend(mode())) return;
+
+    const dropped = [...e.dataTransfer.files];
+    const images = dropped.filter((f) => f.type.startsWith('image/'));
+    const others = dropped.length - images.length;
+    if (images.length) attachments.addFiles(images);
+
+    // 路径：从文件树拖入（或 Safari 从 Finder 拖入）时带着 file:// 链接；已经当图片添加的不再重复添加
+    const imageNames = new Set(images.map((f) => f.name));
+    const linkText = (e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text/plain') || '')
+      .split(/\r?\n/)
+      .filter((l) => !imageNames.has(baseName(fromFileUri(l.trim()) ?? l.trim())))
+      .join('\n');
+    // 拖进来的只是普通链接 / 文字（上面拦掉了默认行为）：照常插进输入框
+    const plainText = e.dataTransfer.getData('text/plain') || e.dataTransfer.getData('text/uri-list') || ''; // 事件结束后就读不到了，先取出来
+    const insertPlain = () => {
+      if (!plainText || dropped.length) return;
+      ta.setRangeText(plainText, ta.selectionStart, ta.selectionEnd, 'end');
+      ta.dispatchEvent(new Event('input'));
+    };
+    if (parsePathText(linkText)) {
+      pathRefs.addFromText(linkText).then((ok) => {
+        if (ok) return;
+        if (others) toast(NO_PATH_HINT, 'error', 5200);
+        else insertPlain();
+      });
+    } else if (others) {
+      toast(NO_PATH_HINT, 'error', 5200); // 浏览器拿不到从 Finder 拖进来的文件的路径
+    } else {
+      insertPlain();
+    }
   });
 
   let prevMode = mode();

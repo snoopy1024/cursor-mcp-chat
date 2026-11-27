@@ -6,7 +6,9 @@ import { outbox } from '../core/outbox.js';
 import { h, fmtTime, fmtElapsed, copyText } from '../core/utils.js';
 import { icon } from '../core/icons.js';
 import { renderMarkdown } from '../core/markdown.js';
+import { splitPaths } from '../core/path-refs.js';
 import { openLightbox } from './lightbox.js';
+import { renderPathChips } from './path-chip.js';
 import { toast } from './toast.js';
 
 // 撤回一条“已发出但 AI 还没取走”的指令：原文放回待发送区，可以改了再发
@@ -85,11 +87,24 @@ function imageStrip(images) {
   );
 }
 
+// 用户消息末尾的“附带路径”段：不显示成一坨路径文字，画成文件 / 文件夹卡片（点一下复制路径）
+function pathStrip(refs) {
+  const strip = h('div', { class: 'pchips' });
+  renderPathChips(strip, refs);
+  return strip;
+}
+
+// 图片、路径卡片、正文气泡：消息和“发送中”气泡共用
+function userContent(col, { text, images }) {
+  const { body, refs } = splitPaths(text);
+  if (images?.length) col.append(imageStrip(images));
+  if (refs.length) col.append(pathStrip(refs));
+  if (body) col.append(h('div', { class: 'bubble', text: body }));
+}
+
 function buildUser(m) {
   const col = h('div', { class: 'msg-col' });
-
-  if (m.images?.length) col.append(imageStrip(m.images));
-  if (m.text) col.append(h('div', { class: 'bubble', text: m.text }));
+  userContent(col, m);
 
   const foot = h('div', { class: 'msg-foot' }, h('span', { text: fmtTime(m.ts) }));
   if (m.kind === 'queued') {
@@ -109,8 +124,7 @@ function buildSystem(m) {
 /** 点了发送、服务端还没确认的消息：发送中（转圈）/ 发送失败（原因 + 重试 + 删除） */
 export function createPendingEl(item) {
   const col = h('div', { class: 'msg-col' });
-  if (item.images.length) col.append(imageStrip(item.images));
-  if (item.text) col.append(h('div', { class: 'bubble', text: item.text }));
+  userContent(col, item);
 
   const foot = h('div', { class: 'msg-foot pinned' });
   if (item.status === 'failed') {

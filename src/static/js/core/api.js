@@ -36,6 +36,20 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ text, images: images.map(({ file, name }) => ({ file, name })) }),
     }),
+  /** 核对一批路径：返回 [{ input, path, exists, kind?, size? }]（只允许本机访问） */
+  statPaths: (paths) =>
+    request('/api/paths/stat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ paths }),
+    }).then((d) => d.items),
+  /** 在服务所在的电脑上弹出系统选择框；kind: 'file' | 'folder'。返回 { cancelled, items: [{ path, kind, size? }] } */
+  pickPaths: (kind) =>
+    request('/api/paths/pick', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kind }),
+    }).then(({ cancelled, items }) => ({ cancelled, items })),
   /** 撤回还没被 AI 取走的指令，返回 { text, images }（原文和图片引用，用来放回待发送区） */
   withdraw: (id, pendingId) =>
     request(`/api/threads/${enc(id)}/queue/${enc(pendingId)}`, { method: 'DELETE' }),

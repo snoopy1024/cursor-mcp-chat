@@ -31,6 +31,7 @@ import { ThreadStore } from './hub/thread-store.js';
 import { HEARTBEAT_MS, Liveness, type BeatState } from './hub/liveness.js';
 import { ActivityWriter, loadActivity } from './hub/activity-store.js';
 import { registerThreadRoutes } from './routes/threads.js';
+import { registerPathRoutes } from './routes/paths.js';
 
 /** MCP Streamable HTTP transport 处理函数类型（被 mcp-server.ts 注入） */
 export type McpHttpHandler = (req: IncomingMessage, res: ServerResponse, parsedBody?: unknown) => Promise<void>;
@@ -334,6 +335,8 @@ export class WebServer {
       (threadId) => this.markHumanActivity(threadId),
       (images) => this.imageProcessor.processImages(images)
     );
+    // 文件 / 文件夹路径附件：核对路径、弹系统选择框（只允许本机调用）
+    registerPathRoutes(this.app);
 
     // 版本信息API
     this.app.get('/api/version', (req, res) => {
