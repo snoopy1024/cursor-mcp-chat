@@ -43,14 +43,15 @@ export class WebServer {
     static RESULT_RETENTION_MS = 10 * 60 * 1000;
     // 有页面在线时，会话到期会静默续期；单个会话最长续期到这个上限，之后才自动待机。
     static HARD_CAP_MS = Math.max(5, Math.floor(Number(process.env['MCP_SESSION_HARD_CAP_SECONDS'])) || 1800) * 1000;
-    // 熔断：用户连续这么久没有任何操作（回复/排队），才通知 AI 彻底结束（默认 4 小时）。
-    static FUSE_IDLE_MS = Math.max(5, Math.floor(Number(process.env['MCP_FUSE_IDLE_SECONDS'])) || 14400) * 1000;
+    // 熔断：用户连续这么久没有任何操作（回复/排队），才通知 AI 彻底结束（默认 1 小时）。
+    static FUSE_IDLE_MS = Math.max(5, Math.floor(Number(process.env['MCP_FUSE_IDLE_SECONDS'])) || 3600) * 1000;
     lastHumanActivityAt = Date.now();
     hub;
     processKey = `${process.pid}-${Date.now().toString(36)}`;
-    // 单次 wait_feedback 最长等待秒数。默认 45（保守，避免触发 Cursor 长 MCP 请求截断）；
-    // 可用环境变量 MCP_MAX_WAIT_SECONDS 调大（1~280），减少同一会话里重复调用 wait_feedback 的次数。
-    static MAX_WAIT_SECONDS = Math.min(280, Math.max(1, Math.floor(Number(process.env['MCP_MAX_WAIT_SECONDS'])) || 45));
+    // 单次 wait_feedback 最长阻塞秒数，默认 240。阻塞期间由 utils/progress-keepalive 发 progress 心跳，
+    // 躲过 Cursor 的 120 秒空闲超时；而单次调用总时长上限约等于 mcp.json 的 timeout（实测 300s 配置下约 284 秒
+    // 被重发），所以默认留 ~40 秒余量，上限钳到 270。可用 MCP_MAX_WAIT_SECONDS（1~270）调整。
+    static MAX_WAIT_SECONDS = Math.min(270, Math.max(1, Math.floor(Number(process.env['MCP_MAX_WAIT_SECONDS'])) || 240));
     constructor(config) {
         this.config = config;
         this.portManager = new PortManager();
@@ -836,7 +837,7 @@ export class WebServer {
         return snapshot;
     }
     /**
-     * 最多等待一小段时间，避免触发 Cursor 的长 MCP 请求超时。
+     * 最多阻塞 waitSeconds 秒（不超过 MAX_WAIT_SECONDS）；调用方负责在阻塞期间发 progress 心跳。
      */
     async waitForFeedback(sessionId, waitSeconds = WebServer.MAX_WAIT_SECONDS) {
         const initial = this.pollFeedback(sessionId);

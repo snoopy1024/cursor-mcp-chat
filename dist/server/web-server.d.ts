@@ -87,7 +87,7 @@ export declare class WebServer {
         openPage?: boolean;
     }): Promise<FeedbackSessionSnapshot>;
     /**
-     * 最多等待一小段时间，避免触发 Cursor 的长 MCP 请求超时。
+     * 最多阻塞 waitSeconds 秒（不超过 MAX_WAIT_SECONDS）；调用方负责在阻塞期间发 progress 心跳。
      */
     waitForFeedback(sessionId: string, waitSeconds?: number): Promise<FeedbackSessionSnapshot>;
     /**

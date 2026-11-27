@@ -923,8 +923,8 @@ Whenever you want to ask a question, use the MCP feedback tools.
 Before completing a user request:
 1. Call check_pending_instructions first and process every returned instruction in FIFO order.
 2. Call collect_feedback once with work_summary. It returns a session_id immediately.
-3. Call wait_feedback with that session_id for at most 45 seconds per call.
-4. If the status is still waiting, call wait_feedback again later or use poll_feedback for an immediate check.
+3. Call wait_feedback with that session_id. It blocks up to 240 seconds per call and keeps itself alive.
+4. If the status is still waiting, call wait_feedback again (use poll_feedback only for an immediate check).
 5. Stop only when the feedback session returns completed, timed_out, cancelled, or an unrecoverable error.
 
 Do not call collect_feedback repeatedly for the same work summary while the previous session is still waiting.`;
