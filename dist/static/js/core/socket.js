@@ -19,5 +19,9 @@ export function connectSocket(handlers) {
 
   return {
     sendReply: (payload) => socket.emit('submit_feedback', payload),
+    // 只在连着时上报：断线期间 emit 会被缓冲，重连后会一次性冲出一串过期的活动
+    reportActivity: () => {
+      if (socket.connected) socket.emit('user_activity');
+    },
   };
 }

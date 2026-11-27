@@ -199,7 +199,7 @@ Whenever you’re about to complete a user request, call the MCP instead of simp
 
 ### AI 代理使用手册（规则，必须遵守）
 
-异步三件套：`collect_feedback` 立即返回 `session_id` → `wait_feedback` 阻塞等待（默认最多 240 秒，期间自动发 progress 心跳）→ `poll_feedback` 立即查询。有聊天页在线时会话到期会静默续期（最长 `MCP_SESSION_HARD_CAP_SECONDS`，默认 30 分钟），之后变为 `timed_out` 并自动代答 `[待机]`；用户累计 1 小时（`MCP_FUSE_IDLE_SECONDS`）没有任何操作才熔断，通知 AI 结束任务。
+异步三件套：`collect_feedback` 立即返回 `session_id` → `wait_feedback` 阻塞等待（默认最多 240 秒，期间自动发 progress 心跳）→ `poll_feedback` 立即查询。有聊天页在线时会话到期会静默续期（最长 `MCP_SESSION_HARD_CAP_SECONDS`，默认 30 分钟），之后变为 `timed_out` 并自动代答 `[待机]`；熔断从**汇报弹出页面那一刻**起计时：用户在网页上累计 1 小时（`MCP_FUSE_IDLE_SECONDS`）没有任何操作（回复、排队、点击、输入、滚动、鼠标移动都算操作，会重新计时）才通知 AI 结束任务，Cursor 之前执行了多久都不影响。
 
 1. **提问、确认、汇报都走 `collect_feedback`**，不能只在聊天里问完就结束。
 2. **结束前循环**：汇报 → 等回复 → 用户有内容就处理后再汇报 → 只有用户反馈为空（或明确说结束）才结束。

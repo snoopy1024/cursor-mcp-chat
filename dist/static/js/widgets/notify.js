@@ -32,10 +32,15 @@ function waitingCount() {
   return store.get('threads').filter((t) => t.status === 'waiting').length;
 }
 
+let everConnected = false;
+
 function refreshTitle() {
-  // 断线的页面里「等你回复」是过期状态，不能再显示计数，也方便一眼认出已经失效的旧标签页
-  if (!store.get('connected')) {
-    document.title = `已断开 · ${BASE_TITLE}`;
+  // 断线的页面里「等你回复」是过期状态，不能再显示计数，也方便一眼认出已经失效的旧标签页。
+  // 只有「连上过又断了」才算断线；刚加载还没连上的瞬间不要闪「已断开」。
+  const connected = store.get('connected');
+  if (connected) everConnected = true;
+  if (!connected) {
+    if (everConnected) document.title = `已断开 · ${BASE_TITLE}`;
     return;
   }
   const n = waitingCount();

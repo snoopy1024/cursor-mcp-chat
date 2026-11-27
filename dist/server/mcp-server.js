@@ -484,8 +484,10 @@ export class MCPServer {
             return originalSend(message);
         };
         await this.mcpServer.connect(transport);
-        // 启动Web服务器（在MCP连接建立后）
-        await this.webServer.start();
+        // 网页服务改为首次工具调用时才启动（见 ensureWebServer）。
+        // Cursor 在 transport 关闭后会隔 5 分钟自动重连，多拉起一个空闲进程（实测 2026-11-27）；
+        // 以前它一出生就去抢端口，把正在用的进程挤到备用端口，旧标签页就连到没人认领的空闲进程上。
+        // 空闲进程不收工具调用，也就不再占端口。
     }
     /**
      * 启动 HTTP/SSE 模式（独立进程，Cursor 通过 url 连接）

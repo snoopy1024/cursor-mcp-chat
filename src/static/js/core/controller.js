@@ -144,6 +144,9 @@ export function createController() {
       persistSound(on);
       store.set({ soundOn: on });
     },
+    reportActivity() {
+      socket.reportActivity();
+    },
     sendReply({ threadId, sessionId, text, images, end }) {
       socket.sendReply({
         sessionId,

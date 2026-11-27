@@ -28,8 +28,9 @@ export declare class WebServer {
     private static readonly HARD_CAP_MS;
     private static readonly FUSE_IDLE_MS;
     private lastHumanActivityAt;
-    private static readonly PAGE_RECONNECT_WINDOW_SECONDS;
+    private static readonly PAGE_RECONNECT_WINDOW_MS;
     private static readonly PAGE_RECONNECT_GRACE_MS;
+    private startedAtMs;
     private hub;
     private readonly processKey;
     static readonly MAX_WAIT_SECONDS: number;
@@ -66,6 +67,8 @@ export declare class WebServer {
      * 装载/重置某会话的服务端权威超时定时器
      */
     private armSessionTimer;
+    /** 定时器间隔不超过「距熔断线还剩多久」，保证熔断准点触发，而不是等下一个续期周期 */
+    private nextTimerMs;
     private clearSessionTimer;
     /**
      * 服务端超时处理：把等待中的会话转换为可轮询的 timed_out 状态。

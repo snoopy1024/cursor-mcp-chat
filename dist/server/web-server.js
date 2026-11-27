@@ -44,12 +44,14 @@ export class WebServer {
     static RESULT_RETENTION_MS = 10 * 60 * 1000;
     // 有页面在线时，会话到期会静默续期；单个会话最长续期到这个上限，之后才自动待机。
     static HARD_CAP_MS = Math.max(5, Math.floor(Number(process.env['MCP_SESSION_HARD_CAP_SECONDS'])) || 1800) * 1000;
-    // 熔断：用户连续这么久没有任何操作（回复/排队），才通知 AI 彻底结束（默认 1 小时）。
+    // 熔断：从汇报弹出页面起，用户在网页上连续这么久没有任何操作（回复/排队/点击/输入/滚动），
+    // 才通知 AI 彻底结束（默认 1 小时）。新汇报弹出时重新计时。
     static FUSE_IDLE_MS = Math.max(5, Math.floor(Number(process.env['MCP_FUSE_IDLE_SECONDS'])) || 3600) * 1000;
     lastHumanActivityAt = Date.now();
-    // 自动开页前等旧标签页重连：只在进程启动后的这段时间内生效，最多等这么久（毫秒）
-    static PAGE_RECONNECT_WINDOW_SECONDS = 60;
+    // 自动开页前等旧标签页重连：只在网页服务刚启动后的这段时间内生效，最多等这么久（毫秒）
+    static PAGE_RECONNECT_WINDOW_MS = 60 * 1000;
     static PAGE_RECONNECT_GRACE_MS = 12000;
+    startedAtMs = 0;
     hub;
     processKey = `${process.pid}-${Date.now().toString(36)}`;
     // 单次 wait_feedback 最长阻塞秒数，默认 240。阻塞期间由 utils/progress-keepalive 发 progress 心跳，
@@ -513,6 +515,10 @@ export class WebServer {
                     socket.emit('keep_alive_ack', { success: false, message: '会话不存在或已过期' });
                 }
             });
+            // 用户在页面上有任何操作（点击/输入/滚动/鼠标移动，前端已节流）：重置「无人操作」熔断计时
+            socket.on('user_activity', () => {
+                this.markHumanActivity();
+            });
             // 提交反馈
             socket.on('submit_feedback', async (data) => {
                 logger.socket('submit_feedback', socket.id, {
@@ -630,6 +636,11 @@ export class WebServer {
         const timer = setTimeout(() => this.handleSessionTimeout(sessionId), timeoutMs);
         this.sessionTimers.set(sessionId, timer);
     }
+    /** 定时器间隔不超过「距熔断线还剩多久」，保证熔断准点触发，而不是等下一个续期周期 */
+    nextTimerMs(timeoutMs) {
+        const untilFuse = WebServer.FUSE_IDLE_MS - (Date.now() - this.lastHumanActivityAt);
+        return Math.min(timeoutMs, Math.max(1000, untilFuse));
+    }
     clearSessionTimer(sessionId) {
         const t = this.sessionTimers.get(sessionId);
         if (t) {
@@ -646,21 +657,23 @@ export class WebServer {
         if (!session || (session.status && session.status !== 'waiting'))
             return;
         const now = Date.now();
-        // 有页面在线：静默续期，不打扰用户、不消耗 AI 的调用次数（到硬上限为止）。
+        // 熔断按“从汇报弹出页面起，网页上累计无任何操作的时间”判断：新汇报重置起点，
+        // 页面上的点击/输入/滚动等活动也会重置；待机续等不算活动。
+        // 必须先于静默续期检查，否则页面一直开着时，要等到续期上限才轮得到熔断检查。
+        const idleMs = now - this.lastHumanActivityAt;
+        const fused = idleMs >= WebServer.FUSE_IDLE_MS;
+        // 有页面在线且没到熔断线：静默续期，不打扰用户、不消耗 AI 的调用次数（到硬上限为止）。
         const pageOnline = this.io.sockets.sockets.size > 0;
         const createdAt = session.createdAt ?? session.startTime;
-        if (pageOnline && now - createdAt < WebServer.HARD_CAP_MS) {
+        if (!fused && pageOnline && now - createdAt < WebServer.HARD_CAP_MS) {
             session.startTime = now;
             this.sessionStorage.updateSession(sessionId, { startTime: now });
-            this.armSessionTimer(sessionId, session.timeout);
+            this.armSessionTimer(sessionId, this.nextTimerMs(session.timeout));
             logger.debug(`会话 ${sessionId} 到期但页面在线，已静默续期`);
             return;
         }
         this.consecutiveTimeouts++;
-        // 熔断按“用户累计无任何操作的时间”判断，而不是按次数：待机续等不会被算进去。
-        const idleMs = now - this.lastHumanActivityAt;
         const idleMinutes = Math.max(1, Math.round(idleMs / 60000));
-        const fused = idleMs >= WebServer.FUSE_IDLE_MS;
         const text = fused
             ? '用户长时间未响应，任务结束。请终止会话，不要再调用 feedback 工具。'
             : `[待机] 用户暂未回复（已累计约 ${idleMinutes} 分钟）。不要修改任何文件，不要重写汇报；如需继续等待，请直接再次调用 collect_feedback，work_summary 只填 "."（title 保持不变）。`;
@@ -782,11 +795,15 @@ export class WebServer {
             timeout: timeoutMs,
             status: 'waiting'
         };
-        this.sessionStorage.createSession(sessionId, session);
-        this.armSessionTimer(sessionId, timeoutMs);
-        performanceMonitor.recordSessionCreated();
         // “续等”：AI 因待机提示重新调用，work_summary 只是个占位符，不当作新汇报
         const standby = WebServer.isStandbySummary(workSummary);
+        // 新汇报弹出页面的这一刻，才开始计「无人操作」的熔断时间：Cursor 之前干了多久活都不该算进去。
+        // 续等（"."）不重置，否则 AI 一直续等就永远熔断不了。
+        if (!standby)
+            this.lastHumanActivityAt = now;
+        this.sessionStorage.createSession(sessionId, session);
+        this.armSessionTimer(sessionId, this.nextTimerMs(timeoutMs));
+        performanceMonitor.recordSessionCreated();
         try {
             session.threadId = this.hub.attachSession({
                 sessionId,
@@ -987,9 +1004,9 @@ export class WebServer {
             logger.info(`已有 ${clients} 个客户端连接，跳过自动打开浏览器`);
             return;
         }
-        // 进程刚启动（多半是 MCP 重启）时，旧标签页的 Socket.IO 还在退避重连，几秒内就会连回来。
-        // 先等一等再决定要不要开新标签，否则每重启一次就多出一个重复标签页。
-        if (process.uptime() < WebServer.PAGE_RECONNECT_WINDOW_SECONDS) {
+        // 网页服务刚启动（多半是 MCP 重启后的第一次汇报）时，旧标签页的 Socket.IO 还在退避重连，
+        // 几秒内就会连回来。先等一等再决定要不要开新标签，否则每重启一次就多出一个重复标签页。
+        if (Date.now() - this.startedAtMs < WebServer.PAGE_RECONNECT_WINDOW_MS) {
             const reconnected = await waitUntil(() => clientCount() > 0, WebServer.PAGE_RECONNECT_GRACE_MS);
             if (reconnected) {
                 logger.info(`旧页面已重连（${clientCount()} 个客户端），跳过自动打开浏览器`);
@@ -1083,6 +1100,7 @@ export class WebServer {
                 }
             });
             this.isServerRunning = true;
+            this.startedAtMs = Date.now();
             // 根据配置显示不同的启动信息
             const serverUrl = `http://localhost:${this.port}`;
             if (this.config.forcePort) {
