@@ -1,5 +1,5 @@
 /**
- * MCP Feedback Collector - 日志工具
+ * cursor-mcp-chat - 日志工具
  */
 import fs from 'fs';
 import path from 'path';
@@ -107,7 +107,7 @@ class Logger {
             this.logFile = path.join(logDir, `mcp-debug-${timestamp}.log`);
             this.fileLoggingEnabled = true;
             // 写入日志文件头
-            const header = `=== MCP Feedback Collector Debug Log ===\n` +
+            const header = `=== cursor-mcp-chat Debug Log ===\n` +
                 `Start Time: ${new Date().toISOString()}\n` +
                 `Log Level: ${this.currentLevel}\n` +
                 `==========================================\n\n`;

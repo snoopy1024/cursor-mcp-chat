@@ -1,7 +1,7 @@
 {
   "name": "cursor-mcp-chat",
   "version": "2.2.0",
-  "description": "Cursor 专用的 MCP 反馈收集器：AI 汇报进网页聊天页，你在页面里回复，AI 继续干活",
+  "description": "Cursor 专用的 MCP 反馈聊天页：AI 汇报进网页聊天页，你在页面里回复，AI 继续干活",
   "main": "dist/index.js",
   "bin": {
     "cursor-mcp-chat": "dist/cli.js"
@@ -10,13 +10,22 @@
   "engines": {
     "node": ">=18.0.0"
   },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/snoopy1024/cursor-mcp-chat.git"
+  },
+  "homepage": "https://github.com/snoopy1024/cursor-mcp-chat#readme",
+  "bugs": {
+    "url": "https://github.com/snoopy1024/cursor-mcp-chat/issues"
+  },
   "keywords": [
     "mcp",
     "cursor",
+    "chat",
     "feedback",
     "model-context-protocol"
   ],
-  "author": "MCP Feedback Collector Team",
+  "author": "snoopy1024",
   "license": "MIT",
   "scripts": {
     "build": "tsc && npm run copy-static",

@@ -1,5 +1,5 @@
 /**
- * MCP Feedback Collector - 类型定义
+ * cursor-mcp-chat - 类型定义
  */
 /** 产品名：npm 包名、MCP serverInfo.name、/api/version 里的 app 字段（用来认出「另一个正在运行的自己」） */
 export declare const APP_NAME = "cursor-mcp-chat";

@@ -1,5 +1,5 @@
 /**
- * MCP Feedback Collector - 增强的跨平台进程管理工具
+ * cursor-mcp-chat - 增强的跨平台进程管理工具
  */
 export interface ProcessInfo {
     pid: number;

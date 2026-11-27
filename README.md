@@ -1,8 +1,9 @@
-# Cursor MCP Chat
+# cursor-mcp-chat
 
 给 Cursor 用的 MCP 反馈聊天页。AI 干完活不直接结束对话，而是把汇报推到一个网页聊天页，你在页面里回复，AI 收到后继续干活——一次请求里可以来回很多轮。
 
 - 要求：Cursor、Node.js ≥ 18、macOS 或 Windows
+- 源码与问题反馈：[snoopy1024/cursor-mcp-chat](https://github.com/snoopy1024/cursor-mcp-chat)
 - 聊天页：按 Cursor 对话分组的对话列表；回复支持文字、图片、文件 / 文件夹路径；AI 还在干活时发的消息会排队，下一次工具调用后自动送达
 
 ## 快速开始
@@ -141,7 +142,7 @@ cursor-mcp-chat test-feedback   # 创建一个测试会话
 ## 开发
 
 ```bash
-git clone … && cd cursor-mcp-chat
+git clone https://github.com/snoopy1024/cursor-mcp-chat.git && cd cursor-mcp-chat
 npm install && npm run build
 npm test
 npm run dev            # tsx watch

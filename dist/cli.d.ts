@@ -1,5 +1,5 @@
 #!/usr/bin/env node
 /**
- * MCP Feedback Collector - CLI入口
+ * cursor-mcp-chat - CLI入口
  */
 export {};

@@ -1,5 +1,5 @@
 /**
- * MCP Feedback Collector - 性能监控工具
+ * cursor-mcp-chat - 性能监控工具
  */
 /**
  * 性能监控器类

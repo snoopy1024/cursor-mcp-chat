@@ -1,5 +1,5 @@
 /**
- * MCP Feedback Collector - 配置管理
+ * cursor-mcp-chat - 配置管理
  */
 import { config as dotenvConfig } from 'dotenv';
 import { MCPError, DEFAULT_WEB_PORT } from '../types/index.js';
@@ -94,7 +94,7 @@ export function getConfig() {
  * 显示配置信息（隐藏敏感信息）
  */
 export function displayConfig(config) {
-    console.log('MCP Feedback Collector Configuration:');
+    console.log('cursor-mcp-chat Configuration:');
     console.log(`  Web Port: ${config.webPort}`);
     console.log(`  Dialog Timeout: ${config.dialogTimeout}s`);
     console.log(`  CORS Origin: ${config.corsOrigin}`);

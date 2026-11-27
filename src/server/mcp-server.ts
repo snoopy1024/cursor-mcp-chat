@@ -1,5 +1,5 @@
 /**
- * MCP Feedback Collector - MCP服务器实现
+ * cursor-mcp-chat - MCP服务器实现
  */
 
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';

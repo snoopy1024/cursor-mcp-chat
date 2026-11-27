@@ -1,5 +1,5 @@
 /**
- * MCP Feedback Collector - Web服务器实现
+ * cursor-mcp-chat - Web服务器实现
  */
 import { IncomingMessage, ServerResponse } from 'http';
 import { Config, FeedbackSessionSnapshot } from '../types/index.js';

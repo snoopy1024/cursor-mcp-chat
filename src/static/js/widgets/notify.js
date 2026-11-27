@@ -1,13 +1,13 @@
 // 新回复提醒：标签页标题计数、标签页闪烁、新回复到达时的一次性提示音、系统通知
 //
 // 规则：
-//  - 标题：没有待回复的对话 = 「FeedBack」；有 N 个对话在等你 = 「FeedBack · N」
+//  - 标题：没有待回复的对话 = 「MCP-CHAT」；有 N 个对话在等你 = 「MCP-CHAT · N」
 //  - 某个对话的新汇报走到网页端时，响一次提示音（不重复提醒）
 //  - 页面不在前台时，标签页标题 + 图标闪烁；回到这个标签页、没有待回复、或与服务器断线时停止
 import { store } from '../core/state.js';
 import { presence } from '../core/thread-state.js';
 
-const BASE_TITLE = 'FeedBack';
+const BASE_TITLE = 'MCP-CHAT';
 const FLASH_MS = 1000;
 /** 汇报消息和对话状态是两条独立推送，到达顺序不固定；等状态跟上的最长时间 */
 const WANT_TTL_MS = 5000;

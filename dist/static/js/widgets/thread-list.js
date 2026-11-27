@@ -1,4 +1,4 @@
-// 左侧对话列表（ChatGPT 风格）：顶部 logo + FeedBack + 连接状态，
+// 左侧对话列表（ChatGPT 风格）：顶部 logo + MCP-CHAT + 连接状态，
 // “最近”列表（每行见 thread-item.js），底部「标签页通知」开关
 import { store } from '../core/state.js';
 import { presence } from '../core/thread-state.js';
@@ -14,7 +14,7 @@ export function mountThreadList(root, ctx) {
   sound.addEventListener('click', () => ctx.setSound(!store.get('soundOn')));
 
   root.append(
-    h('div', { class: 'tl-head' }, h('span', { class: 'tl-logo', 'aria-hidden': 'true' }), h('div', { class: 'tl-name', text: 'FeedBack' }), conn),
+    h('div', { class: 'tl-head' }, h('span', { class: 'tl-logo', 'aria-hidden': 'true' }), h('div', { class: 'tl-name', text: 'MCP-CHAT' }), conn),
     list,
     h('div', { class: 'tl-foot' }, sound)
   );

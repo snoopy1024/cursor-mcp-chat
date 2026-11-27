@@ -1,5 +1,5 @@
 /**
- * MCP Feedback Collector - 端口管理工具
+ * cursor-mcp-chat - 端口管理工具
  */
 /**
  * 端口管理器

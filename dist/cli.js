@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * MCP Feedback Collector - CLI入口
+ * cursor-mcp-chat - CLI入口
  */
 // ============================================================
 // CRITICAL: stdio-bootstrap 必须是第一个 import，在所有库加载前锁 stdout
@@ -27,8 +27,8 @@ if (isMCPMode) {
  * 显示欢迎信息
  */
 function showWelcome() {
-    console.log('MCP Feedback Collector v' + VERSION);
-    console.log('基于Node.js的现代化反馈收集器\n');
+    console.log('cursor-mcp-chat v' + VERSION);
+    console.log('给 Cursor 用的 MCP 反馈聊天页\n');
 }
 /**
  * 启动MCP服务器
@@ -117,12 +117,12 @@ async function healthCheck() {
 // 配置CLI命令
 program
     .name(APP_NAME)
-    .description('Cursor 专用的 MCP 反馈收集器')
+    .description('给 Cursor 用的 MCP 反馈聊天页')
     .version(VERSION);
 // 主命令 - 启动服务器
 program
     .command('start', { isDefault: true })
-    .description('启动MCP反馈收集器')
+    .description('启动 MCP 服务和聊天页')
     .option('-p, --port <number>', '指定Web服务器端口', parseInt)
     .option('-w, --web', '仅启动Web模式（不启动MCP服务器）')
     .option('-d, --debug', '启用调试模式（显示详细的MCP通信日志）')

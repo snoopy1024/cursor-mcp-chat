@@ -1,5 +1,5 @@
 /**
- * MCP Feedback Collector - Web服务器实现
+ * cursor-mcp-chat - Web服务器实现
  */
 import express from 'express';
 import { createServer } from 'http';
