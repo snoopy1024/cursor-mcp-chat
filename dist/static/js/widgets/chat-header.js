@@ -1,4 +1,5 @@
-// 顶部：标题 + 状态胶囊（等你回复 · 剩余 mm:ss / AI 已停止 / 已结束）+ 掉线横幅
+// 顶部：标题 + 状态胶囊（等你回复 · 剩余 mm:ss / AI 已停止 / 已结束）
+// 断线只在侧栏标题行显示“重连中…”（见 thread-list.js），这里不再弹横幅
 // “AI 工作中”不在这里显示：它挪到了消息流末尾（见 chat-tail.js）
 import { store, activeThread } from '../core/state.js';
 import { h, fmtCountdown } from '../core/utils.js';
@@ -15,9 +16,8 @@ export function mountChatHeader(root) {
 
   const title = h('div', { class: 'ch-title', text: '' });
   const chip = h('span', { class: 'chip hidden' }, h('i'), h('span'));
-  const banner = h('div', { class: 'banner hidden', text: '与服务断开连接，正在自动重连…（不会丢失已保存的对话）' });
 
-  root.append(h('div', { class: 'ch' }, menu, title, chip), banner);
+  root.append(h('div', { class: 'ch' }, menu, title, chip));
 
   function chipText(t) {
     const key = chipKey(t);
@@ -30,7 +30,6 @@ export function mountChatHeader(root) {
   function render() {
     const t = activeThread();
     title.textContent = t ? t.title : '';
-    banner.classList.toggle('hidden', store.get('connected'));
     if (!t || !LABEL[chipKey(t)]) {
       chip.classList.add('hidden');
       return;
@@ -40,7 +39,7 @@ export function mountChatHeader(root) {
     chip.lastChild.textContent = chipText(t);
   }
 
-  store.on(['threads', 'activeId', 'connected'], render);
+  store.on(['threads', 'activeId'], render);
   setInterval(() => {
     const t = activeThread();
     if (t && chipKey(t) === 'waiting' && t.deadlineAt) render(); // 倒计时每秒走一格
