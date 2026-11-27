@@ -42,8 +42,16 @@ export declare class HubService {
         text: string;
         pendingId: string;
     }): void;
-    /** AI 取走了排队指令：把对应气泡标记为“已送达” */
-    recordConsumed(items: PendingInstruction[]): void;
+    /**
+     * AI 取走了排队指令：把对应气泡标记为“已送达”。
+     * 幂等：已经标记过的气泡不会再提示，所以多个进程（或钩子 + 工具）重复通知也不会刷出重复的提示。
+     */
+    recordConsumed(items: readonly PendingInstruction[]): void;
+    /** 用户在 AI 取走之前撤回了排队指令：气泡标记为“已撤回”。返回是否成功标记 */
+    recordWithdrawn(p: {
+        threadId: string;
+        pendingId: string;
+    }): boolean;
     /** 会话超时：普通情况记为“自动待机”（同一条气泡累加次数），熔断则结束线程 */
     recordTimeout(p: {
         threadId: string;

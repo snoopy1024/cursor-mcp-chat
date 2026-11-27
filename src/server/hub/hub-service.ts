@@ -126,8 +126,11 @@ export class HubService {
     }
   }
 
-  /** AI 取走了排队指令：把对应气泡标记为“已送达” */
-  recordConsumed(items: PendingInstruction[]): void {
+  /**
+   * AI 取走了排队指令：把对应气泡标记为“已送达”。
+   * 幂等：已经标记过的气泡不会再提示，所以多个进程（或钩子 + 工具）重复通知也不会刷出重复的提示。
+   */
+  recordConsumed(items: readonly PendingInstruction[]): void {
     const byThread = new Map<string, PendingInstruction[]>();
     for (const it of items) {
       if (!it.threadId) continue;
@@ -138,20 +141,36 @@ export class HubService {
     for (const [threadId, list] of byThread) {
       if (!ThreadStore.get(threadId)) continue;
       const ids = new Set(list.map((i) => i.id));
+      let newlyDelivered = 0;
       for (const m of ThreadStore.messages(threadId)) {
-        if (m.pendingId && ids.has(m.pendingId) && !m.delivered) {
+        if (m.pendingId && ids.has(m.pendingId) && !m.delivered && !m.withdrawn) {
           const patched = ThreadStore.patchMessage(threadId, m.id, { delivered: true });
-          if (patched) this.pushUpdate(threadId, patched);
+          if (patched) {
+            this.pushUpdate(threadId, patched);
+            newlyDelivered++;
+          }
         }
       }
+      if (!newlyDelivered) continue;
       const notice = ThreadStore.append(threadId, {
         role: 'system',
         kind: 'notice',
-        text: `AI 已取走 ${list.length} 条排队指令`,
+        text: `AI 已取走 ${newlyDelivered} 条排队指令`,
       });
       this.pushMessage(threadId, notice);
       this.pushThread(ThreadStore.update(threadId, { status: 'working', statusSince: Date.now() }));
     }
+  }
+
+  /** 用户在 AI 取走之前撤回了排队指令：气泡标记为“已撤回”。返回是否成功标记 */
+  recordWithdrawn(p: { threadId: string; pendingId: string }): boolean {
+    if (!ThreadStore.get(p.threadId)) return false;
+    const msg = ThreadStore.messages(p.threadId).find((m) => m.pendingId === p.pendingId);
+    if (!msg || msg.delivered || msg.withdrawn) return false;
+    const patched = ThreadStore.patchMessage(p.threadId, msg.id, { withdrawn: true });
+    if (!patched) return false;
+    this.pushUpdate(p.threadId, patched);
+    return true;
   }
 
   /** 会话超时：普通情况记为“自动待机”（同一条气泡累加次数），熔断则结束线程 */

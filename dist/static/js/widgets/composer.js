@@ -1,10 +1,14 @@
 // 输入框：Enter 发送 / Shift+Enter 换行、粘贴拖拽图片、草稿、快捷语；
-// AI 在等你 -> 直接回复；AI 工作中 -> 排队指令（AI 下次检查时取走）
+// AI 在等你 -> 直接回复；
+// AI 工作中 -> Enter 先放进上方的“待发送区”，点卡片的 ↑（或 ⌘/Ctrl+Enter）才发出，
+//              发出的指令 AI 调用下一个工具时就会收到
 import { store, activeThread } from '../core/state.js';
 import { bus } from '../core/bus.js';
 import { api } from '../core/api.js';
+import { staged } from '../core/staged.js';
 import { h } from '../core/utils.js';
 import { createAttachments } from './image-attachments.js';
+import { mountStaging } from './staging.js';
 import { toast } from './toast.js';
 
 const DRAFT_PREFIX = 'cf_draft_';
@@ -24,13 +28,21 @@ export function mountComposer(root, ctx) {
   const chipEnd = h('button', { class: 'cp-chip', type: 'button', text: '结束对话' });
   const chips = h('div', { class: 'cp-chips' }, chipContinue, chipEnd);
   const dropOverlay = h('div', { class: 'drop-overlay', text: '松开以添加图片' });
+  const stagingRoot = h('div', { class: 'stg hidden' });
 
-  root.append(h('div', { class: 'cp' }, h('div', { class: 'cp-inner' }, chips, boxEl)), fileInput, dropOverlay);
+  root.append(h('div', { class: 'cp' }, h('div', { class: 'cp-inner' }, chips, stagingRoot, boxEl)), fileInput, dropOverlay);
 
   let busy = false;
+  let inflightStaged = null; // 正在以“回复”方式发出的待发送卡片：{ threadId, id }
+  const queueingIds = new Set(); // 正在排队发出（等服务端返回）的待发送卡片
   const lastSent = {}; // threadId -> 上一条发送的文字，用 ↑ 召回
 
   const attachments = createAttachments(previews, () => sync());
+  const stagingUi = mountStaging(stagingRoot, {
+    onSend: (item) => deliverStaged(item),
+    getMode: () => mode(),
+    isBusy: (id) => inflightStaged?.id === id || queueingIds.has(id),
+  });
 
   function mode() {
     const t = activeThread();
@@ -50,17 +62,22 @@ export function mountComposer(root, ctx) {
     chipContinue.disabled = busy;
     chipEnd.disabled = busy;
     sendBtn.disabled = busy || m === 'none' || !hasContent;
-    sendBtn.textContent = busy ? '发送中…' : m === 'queue' ? '排队' : '发送';
+    sendBtn.textContent = busy ? '发送中…' : m === 'queue' ? '加入待发送' : '发送';
     ta.placeholder =
       m === 'reply'
         ? '回复 AI…'
         : m === 'queue'
           ? ended
-            ? '对话已结束：写下的内容会排队，等 AI 下次发起反馈时取走'
-            : 'AI 正在工作：写下的指令会排队，AI 下次检查时取走'
+            ? '对话已结束：先写下来放进待发送区，等 AI 再次发起反馈时发出'
+            : 'AI 正在工作：Enter 放进待发送区，点 ↑ 发出，AI 下一步就会收到'
           : '请先在左侧选择一个对话';
     hint.textContent =
-      m === 'reply' ? 'Enter 发送 · Shift+Enter 换行 · 可粘贴/拖拽图片' : m === 'queue' ? '排队模式 · 暂不支持图片' : '';
+      m === 'reply'
+        ? 'Enter 发送 · Shift+Enter 换行 · 可粘贴/拖拽图片'
+        : m === 'queue'
+          ? 'Enter 加入待发送 · ⌘/Ctrl+Enter 直接发出 · 暂不支持图片'
+          : '';
+    stagingUi.render();
   }
 
   function autosize() {
@@ -121,18 +138,73 @@ export function mountComposer(root, ctx) {
     sync();
   }
 
+  // 把输入框里的内容放进待发送区（还没发出去，可以继续改）
+  function stage() {
+    const t = activeThread();
+    const text = ta.value.trim();
+    if (!t || !text) return;
+    if (attachments.count()) {
+      toast('AI 工作中，排队指令暂不支持图片', 'error');
+      return;
+    }
+    staged.add(t.id, text);
+    clearInput();
+  }
+
+  // 点待发送卡片的 ↑：真正发出去
+  async function deliverStaged(item) {
+    const t = activeThread();
+    const m = mode();
+    if (!t || m === 'none') return;
+    const threadId = t.id;
+
+    if (m === 'reply') {
+      if (busy) return toast('上一条还在发送，请稍等', 'error');
+      busy = true;
+      inflightStaged = { threadId, id: item.id };
+      lastSent[threadId] = item.text;
+      sync();
+      // 服务端确认后在 reply:ack 里把这张卡片移出待发送区；输入框里的草稿不动
+      ctx.sendReply({ threadId, sessionId: t.waitingSessionId, text: item.text, images: [], end: false });
+      return;
+    }
+
+    queueingIds.add(item.id);
+    sync();
+    try {
+      await api.queue(threadId, item.text);
+      lastSent[threadId] = item.text;
+      staged.remove(threadId, item.id);
+    } catch (e) {
+      toast(e.message, 'error');
+    } finally {
+      queueingIds.delete(item.id);
+      sync();
+    }
+  }
+
   bus.on('reply:ack', () => {
     busy = false;
+    if (inflightStaged) {
+      const { threadId, id } = inflightStaged;
+      inflightStaged = null;
+      staged.remove(threadId, id);
+      sync();
+      return;
+    }
     clearInput();
     ta.focus();
   });
   bus.on('reply:error', (msg) => {
     busy = false;
+    inflightStaged = null;
     sync();
     toast(msg || '发送失败', 'error');
   });
 
-  sendBtn.addEventListener('click', () => send());
+  // 按钮/Enter：AI 在等你 -> 直接回复；AI 工作中 -> 先放进待发送区
+  const submit = () => (mode() === 'queue' ? stage() : send());
+  sendBtn.addEventListener('click', submit);
   chipContinue.addEventListener('click', () => send({ text: '继续' }));
   chipEnd.addEventListener('click', () => {
     if (!confirm('结束这次对话？AI 会收到“对话结束”的通知。')) return;
@@ -147,7 +219,8 @@ export function mountComposer(root, ctx) {
   ta.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
       e.preventDefault();
-      send();
+      if (e.metaKey || e.ctrlKey) send(); // ⌘/Ctrl+Enter：不经待发送区，直接发出
+      else submit();
     } else if (e.key === 'ArrowUp' && !ta.value) {
       const prev = lastSent[store.get('activeId')];
       if (prev) {

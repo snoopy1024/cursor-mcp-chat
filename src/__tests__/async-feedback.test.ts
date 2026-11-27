@@ -34,7 +34,8 @@ describe('异步反馈会话', () => {
     expect(Date.now() - startedAt).toBeLessThan(1000);
     expect(snapshot.session_id).toMatch(/^feedback_\d+_[a-z0-9]+$/);
     expect(snapshot.status).toBe('waiting');
-    expect(snapshot.feedback_url).toContain('localhost:');
+    // 精简地址：只有主机和端口，没有路径和会话参数
+    expect(snapshot.feedback_url).toMatch(/^http:\/\/localhost:\d+$/);
   });
 
   test('wait_feedback 在用户提交后被唤醒', async () => {

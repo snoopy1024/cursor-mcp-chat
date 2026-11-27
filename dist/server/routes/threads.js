@@ -29,7 +29,8 @@ export function registerThreadRoutes(app, hub, onHumanActivity) {
         const ok = hub.removeThread(req.params.id);
         res.status(ok ? 200 : 404).json({ success: ok, ...(ok ? {} : { error: '对话不存在' }) });
     });
-    // AI 工作中（没有等待中的会话）时，用户把指令排进队列，AI 下次 check_pending_instructions 时取走
+    // AI 工作中（没有等待中的会话）时，用户把指令发出去。AI 下一次调用工具后（Cursor 钩子）、
+    // 或下次汇报 / check_pending_instructions 时取走
     app.post('/api/threads/:id/queue', (req, res) => {
         const id = req.params.id;
         const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
@@ -51,6 +52,31 @@ export function registerThreadRoutes(app, hub, onHumanActivity) {
             logger.warn(`排队指令失败: ${e.message}`);
             res.status(500).json({ success: false, error: e.message });
         }
+    });
+    // 撤回一条还没被 AI 取走的指令：成功后把原文还给页面，放回“待发送区”重新编辑
+    app.delete('/api/threads/:id/queue/:pendingId', (req, res) => {
+        const { id, pendingId } = req.params;
+        if (!ThreadStore.get(id)) {
+            res.status(404).json({ success: false, error: '对话不存在' });
+            return;
+        }
+        const msg = ThreadStore.messages(id).find((m) => m.pendingId === pendingId);
+        if (!msg) {
+            res.status(404).json({ success: false, error: '找不到这条指令' });
+            return;
+        }
+        if (msg.delivered || msg.withdrawn) {
+            res.status(409).json({ success: false, error: msg.withdrawn ? '这条指令已经撤回了' : 'AI 已取走，无法撤回' });
+            return;
+        }
+        // 队列里已经没有它：说明刚好被 AI 取走了
+        if (!PendingInstructionStore.cancel(pendingId)) {
+            res.status(409).json({ success: false, error: 'AI 已取走，无法撤回' });
+            return;
+        }
+        hub.recordWithdrawn({ threadId: id, pendingId });
+        onHumanActivity();
+        res.json({ success: true, text: msg.text });
     });
 }
 //# sourceMappingURL=threads.js.map

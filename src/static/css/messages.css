@@ -53,6 +53,8 @@
 }
 .tag.queued { color: var(--warn); border-color: rgba(229, 165, 75, 0.45); }
 .tag.delivered { color: var(--ok); border-color: rgba(78, 201, 176, 0.45); }
+.tag.withdrawn { color: var(--text-faint); }
+.msg.user.is-withdrawn .bubble { opacity: 0.45; text-decoration: line-through; }
 
 .msg.system { justify-content: center; margin: 12px 0; }
 .sys-pill {

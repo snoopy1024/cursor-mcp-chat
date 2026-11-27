@@ -37,6 +37,13 @@ export declare const PendingInstructionStore: {
      */
     consumeAll(): PendingInstruction[];
     /**
+     * 钩子调用：只取走属于指定对话的 pending 指令，其余原样留在队列里。
+     * 不带 threadId 的指令不会被取走（交给 check_pending_instructions / 下次汇报）。
+     */
+    consumeForThreads(threadIds: readonly string[]): PendingInstruction[];
+    /** 是否有属于指定对话的 pending 指令（只读，不消费；钩子用来快速判断要不要往下走） */
+    hasPendingForThreads(threadIds: readonly string[]): boolean;
+    /**
      * 用户在 UI 上手动取消一条 pending（比如插错了）
      */
     cancel(id: string): boolean;

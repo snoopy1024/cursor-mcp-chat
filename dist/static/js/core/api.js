@@ -21,4 +21,7 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ text }),
     }),
+  /** 撤回还没被 AI 取走的指令，返回 { text }（原文，用来放回待发送区） */
+  withdraw: (id, pendingId) =>
+    request(`/api/threads/${enc(id)}/queue/${enc(pendingId)}`, { method: 'DELETE' }),
 };

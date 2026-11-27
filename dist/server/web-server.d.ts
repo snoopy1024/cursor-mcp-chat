@@ -32,6 +32,7 @@ export declare class WebServer {
     private static readonly PAGE_RECONNECT_GRACE_MS;
     private startedAtMs;
     private hub;
+    private consumedWatcher;
     private readonly processKey;
     static readonly MAX_WAIT_SECONDS: number;
     constructor(config: Config);
@@ -105,7 +106,8 @@ export declare class WebServer {
     collectFeedback(workSummary: string, timeoutSeconds: number): Promise<FeedbackData[]>;
     private buildFeedbackSnapshot;
     /**
-     * 生成反馈页面URL
+     * 反馈页面地址：就是服务根地址（如 http://localhost:18053），不带任何会话参数。
+     * 页面自己会选中正在等回复的对话；误关窗口后，直接重新访问这个地址就能继续对话。
      */
     private generateFeedbackUrl;
     /**

@@ -20,6 +20,7 @@ import { PendingInstructionStore } from '../utils/pending-instruction-store.js';
 import { waitUntil } from '../utils/wait-until.js';
 import { VERSION } from '../index.js';
 import { HubService } from './hub/hub-service.js';
+import { ConsumedWatcher } from './hub/consumed-watcher.js';
 import { registerThreadRoutes } from './routes/threads.js';
 /**
  * Web服务器类
@@ -53,6 +54,7 @@ export class WebServer {
     static PAGE_RECONNECT_GRACE_MS = 12000;
     startedAtMs = 0;
     hub;
+    consumedWatcher;
     processKey = `${process.pid}-${Date.now().toString(36)}`;
     // 单次 wait_feedback 最长阻塞秒数，默认 240。阻塞期间由 utils/progress-keepalive 发 progress 心跳，
     // 躲过 Cursor 的 120 秒空闲超时；而单次调用总时长上限约等于 mcp.json 的 timeout（实测 300s 配置下约 284 秒
@@ -85,6 +87,11 @@ export class WebServer {
             pingInterval: 25000
         });
         this.hub = new HubService((event, payload) => this.io.emit(event, payload), this.processKey);
+        // 指令可能被 Cursor 钩子等别的进程取走：定时对账，让网页上的气泡及时变成“AI 已取走”
+        this.consumedWatcher = new ConsumedWatcher({
+            hasClients: () => (this.io?.engine?.clientsCount ?? 0) > 0,
+            onConsumed: (items) => this.hub.recordConsumed(items)
+        });
         this.setupMiddleware();
         this.setupRoutes();
         this.setupSocketHandlers();
@@ -726,6 +733,7 @@ export class WebServer {
     /** AI 通过 check_pending_instructions 取走指令后调用：把聊天页里的排队气泡标记为已送达 */
     onInstructionsConsumed(items) {
         try {
+            this.consumedWatcher.markSeen(items);
             this.hub.recordConsumed(items);
         }
         catch (error) {
@@ -815,7 +823,7 @@ export class WebServer {
         catch (error) {
             logger.warn('写入对话线程失败（不影响反馈流程）:', error);
         }
-        const feedbackUrl = this.generateFeedbackUrl(sessionId);
+        const feedbackUrl = this.generateFeedbackUrl();
         logger.info(`创建异步反馈会话: ${sessionId}, 超时: ${timeoutSeconds}秒${standby ? '（续等）' : ''}`);
         logger.mcpFeedbackPageCreated(sessionId, feedbackUrl, timeoutSeconds);
         const snapshotNow = () => {
@@ -834,7 +842,7 @@ export class WebServer {
         if (standby || opts.openPage === false) {
             return snapshotNow();
         }
-        void this.openFeedbackPage(sessionId).catch(error => {
+        void this.openFeedbackPage().catch(error => {
             logger.error('打开反馈页面失败:', error);
             const current = this.sessionStorage.getSession(sessionId);
             if (!current || current.status !== 'waiting')
@@ -941,10 +949,10 @@ export class WebServer {
             };
             this.sessionStorage.createSession(sessionId, session);
             this.armSessionTimer(sessionId, timeoutMs);
-            const feedbackUrl = this.generateFeedbackUrl(sessionId);
+            const feedbackUrl = this.generateFeedbackUrl();
             logger.info(`创建旧版直接等待会话: ${sessionId}, 超时: ${timeoutSeconds}秒`);
             logger.mcpFeedbackPageCreated(sessionId, feedbackUrl, timeoutSeconds);
-            void this.openFeedbackPage(sessionId).catch(error => {
+            void this.openFeedbackPage().catch(error => {
                 logger.error('打开反馈页面失败:', error);
                 this.clearSessionTimer(sessionId);
                 this.sessionStorage.deleteSession(sessionId);
@@ -970,31 +978,20 @@ export class WebServer {
         return snapshot;
     }
     /**
-     * 生成反馈页面URL
+     * 反馈页面地址：就是服务根地址（如 http://localhost:18053），不带任何会话参数。
+     * 页面自己会选中正在等回复的对话；误关窗口后，直接重新访问这个地址就能继续对话。
      */
-    generateFeedbackUrl(sessionId) {
-        // 如果启用了固定URL模式，返回根路径
-        if (this.config.useFixedUrl) {
-            // 固定页面地址仍需携带会话参数，页面才能绑定正确的反馈会话。
-            const separator = this.config.serverBaseUrl?.includes('?') ? '&' : '?';
-            if (this.config.serverBaseUrl) {
-                return `${this.config.serverBaseUrl}${separator}mode=feedback&session=${sessionId}`;
-            }
-            const host = this.config.serverHost || 'localhost';
-            return `http://${host}:${this.port}/?mode=feedback&session=${sessionId}`;
-        }
-        // 传统模式：包含会话ID参数
-        if (this.config.serverBaseUrl) {
-            return `${this.config.serverBaseUrl}/?mode=feedback&session=${sessionId}`;
-        }
+    generateFeedbackUrl() {
+        if (this.config.serverBaseUrl)
+            return this.config.serverBaseUrl;
         const host = this.config.serverHost || 'localhost';
-        return `http://${host}:${this.port}/?mode=feedback&session=${sessionId}`;
+        return `http://${host}:${this.port}`;
     }
     /**
      * 打开反馈页面
      */
-    async openFeedbackPage(sessionId) {
-        const url = this.generateFeedbackUrl(sessionId);
+    async openFeedbackPage() {
+        const url = this.generateFeedbackUrl();
         logger.info(`打开反馈页面: ${url}`);
         // 已有页面连着（Socket.IO 客户端在线）就不弹新标签，页面会自动拉到新会话
         const clientCount = () => this.io?.engine?.clientsCount ?? 0;
@@ -1100,6 +1097,7 @@ export class WebServer {
             });
             this.isServerRunning = true;
             this.startedAtMs = Date.now();
+            this.consumedWatcher.start();
             // 根据配置显示不同的启动信息
             const serverUrl = `http://localhost:${this.port}`;
             if (this.config.forcePort) {
@@ -1147,6 +1145,7 @@ export class WebServer {
                 this.io.close();
             }
             // 4. 清理会话数据
+            this.consumedWatcher.stop();
             this.sessionStorage.clear();
             this.sessionStorage.stopCleanupTimer();
             // 5. 等待所有异步操作完成
@@ -1172,6 +1171,7 @@ export class WebServer {
         logger.info(`正在停止Web服务器 (端口: ${currentPort})...`);
         try {
             // 清理所有活跃会话
+            this.consumedWatcher.stop();
             for (const t of this.sessionTimers.values())
                 clearTimeout(t);
             this.sessionTimers.clear();

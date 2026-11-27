@@ -38,6 +38,8 @@ export interface ThreadMessage {
   sessionId?: string | undefined;
   pendingId?: string | undefined;
   delivered?: boolean | undefined;
+  /** 排队指令在被 AI 取走之前被用户撤回了 */
+  withdrawn?: boolean | undefined;
   count?: number | undefined;
 }
 

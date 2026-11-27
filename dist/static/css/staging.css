@@ -1,0 +1,40 @@
+/* 待发送区：输入框上方的一排卡片，最右边的 ↑ 才真正发出 */
+.stg { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+.stg-head { font-size: 12px; color: var(--text-faint); padding: 0 8px; }
+
+.stg-card {
+  display: flex; align-items: center; gap: 8px;
+  background: var(--bg-elev); border: 1px solid var(--border); border-radius: 18px;
+  padding: 7px 8px 7px 16px;
+  transition: border-color 0.15s, opacity 0.15s;
+}
+.stg-card:hover { border-color: var(--text-faint); }
+.stg-card.is-editing { align-items: flex-start; border-color: var(--accent); }
+.stg-card.is-editing .stg-actions { align-self: flex-start; }
+.stg-card.is-busy { opacity: 0.5; pointer-events: none; }
+
+.stg-text {
+  flex: 1; min-width: 0; font-size: 14px; line-height: 1.5; color: var(--text);
+  white-space: pre-wrap; word-break: break-word; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden;
+  cursor: text; padding: 3px 0;
+}
+.stg-edit {
+  flex: 1; min-width: 0; resize: none; border: none; outline: none; background: transparent;
+  color: var(--text); font: inherit; font-size: 14px; line-height: 1.5; max-height: 200px; padding: 3px 0;
+}
+
+.stg-actions { flex: none; display: flex; align-items: center; gap: 2px; }
+.stg-ic {
+  width: 28px; height: 28px; padding: 0; border: none; border-radius: 50%;
+  background: none; color: var(--text-faint); font-size: 14px;
+}
+.stg-ic:hover { background: var(--hover); color: var(--text); }
+.stg-ic.danger:hover { color: var(--danger); }
+
+.stg-send {
+  width: 30px; height: 30px; padding: 0; margin-left: 4px; border: none; border-radius: 50%;
+  background: var(--accent); color: var(--accent-fg); font-size: 17px; font-weight: 700; line-height: 1;
+}
+.stg-send:hover:not(:disabled) { background: var(--accent-hover); }
+.stg-send:disabled { background: var(--active); color: var(--text-faint); cursor: not-allowed; }

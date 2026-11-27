@@ -105,9 +105,8 @@ describe('集成测试', () => {
       // 验证会话ID格式
       expect(data.session_id).toMatch(/^feedback_\d+_[a-z0-9]+$/);
       
-      // 验证反馈URL格式
-      expect(data.feedback_url).toContain(`localhost:${status.webPort}`);
-      expect(data.feedback_url).toContain(`session=${data.session_id}`);
+      // 反馈地址就是精简的根地址，不带任何会话参数（误关窗口后直接访问它即可继续对话）
+      expect(data.feedback_url).toBe(`http://localhost:${status.webPort}`);
     });
   });
 

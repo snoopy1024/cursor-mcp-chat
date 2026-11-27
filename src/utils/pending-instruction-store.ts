@@ -71,15 +71,80 @@ function readStore(): StoreFile {
 function writeStore(store: StoreFile): void {
   ensureDir();
   const fp = getFilePath();
-  // 写到临时文件再 rename，降低写到一半被读的概率
-  const tmp = `${fp}.tmp`;
+  // 写到临时文件再 rename，别的进程永远读不到写了一半的文件；
+  // 临时文件名带进程号，多个进程同时写也不会互相踩
+  const tmp = `${fp}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(store, null, 2), 'utf8');
   fs.renameSync(tmp, fp);
+}
+
+// ---- 跨进程锁（mkdir 是原子的：谁建成目录谁拿到锁）----
+const LOCK_STALE_MS = 5_000; // 持锁进程崩了留下的残锁，超过这个时间就抢过来
+const LOCK_WAIT_MS = 3_000; // 最多等这么久；等不到也照常往下做，宁可小概率竞争也不卡死、不丢指令
+
+function sleepSync(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+/**
+ * 在锁内做“读 → 改 → 写”。
+ * 页面（入队/撤回）、MCP 工具、钩子分别在不同进程里改同一个文件，
+ * 不加锁的话，后写的会把先写的覆盖掉（指令丢失或被重复取走）。
+ */
+function withLock<T>(fn: () => T): T {
+  ensureDir();
+  const lockDir = `${getFilePath()}.lock`;
+  const deadline = Date.now() + LOCK_WAIT_MS;
+  let held = false;
+
+  while (!held) {
+    try {
+      fs.mkdirSync(lockDir);
+      held = true;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') break; // 目录不可写之类：别卡住，照常往下做
+      try {
+        if (Date.now() - fs.statSync(lockDir).mtimeMs > LOCK_STALE_MS) fs.rmSync(lockDir, { recursive: true, force: true });
+      } catch {
+        // 刚好被释放了，直接重试
+      }
+      if (Date.now() > deadline) break;
+      sleepSync(3);
+    }
+  }
+
+  try {
+    return fn();
+  } finally {
+    if (held) {
+      try {
+        fs.rmdirSync(lockDir);
+      } catch {
+        // 已被当作残锁清掉，无所谓
+      }
+    }
+  }
 }
 
 function pruneHistory(store: StoreFile): void {
   const cutoff = Date.now() - HISTORY_TTL_MS;
   store.history = store.history.filter((h) => h.consumedAt >= cutoff);
+}
+
+/** 按条件从 pending 里取走一批指令（FIFO），归档到 history，其余保留 */
+function takePending(match: (p: PendingInstruction) => boolean): PendingInstruction[] {
+  return withLock(() => {
+    const store = readStore();
+    const taken = store.pending.filter(match);
+    if (!taken.length) return [];
+    const now = Date.now();
+    const takenIds = new Set(taken.map((p) => p.id));
+    store.history = store.history.concat(taken.map((p) => ({ ...p, consumedAt: now })));
+    store.pending = store.pending.filter((p) => !takenIds.has(p.id));
+    pruneHistory(store);
+    writeStore(store);
+    return taken;
+  });
 }
 
 export const PendingInstructionStore = {
@@ -97,10 +162,12 @@ export const PendingInstructionStore = {
       createdAt: Date.now(),
       threadId: opts?.threadId,
     };
-    const store = readStore();
-    store.pending.push(inst);
-    pruneHistory(store);
-    writeStore(store);
+    withLock(() => {
+      const store = readStore();
+      store.pending.push(inst);
+      pruneHistory(store);
+      writeStore(store);
+    });
     return inst;
   },
 
@@ -123,45 +190,50 @@ export const PendingInstructionStore = {
    * 标记到 history，之后从 pending 中清空
    */
   consumeAll(): PendingInstruction[] {
-    const store = readStore();
-    if (!store.pending.length) {
-      pruneHistory(store);
-      writeStore(store);
-      return [];
-    }
-    const taken = store.pending.slice();
-    const now = Date.now();
-    store.history = store.history.concat(
-      taken.map((p) => ({ ...p, consumedAt: now }))
-    );
-    store.pending = [];
-    pruneHistory(store);
-    writeStore(store);
-    return taken;
+    return takePending(() => true);
+  },
+
+  /**
+   * 钩子调用：只取走属于指定对话的 pending 指令，其余原样留在队列里。
+   * 不带 threadId 的指令不会被取走（交给 check_pending_instructions / 下次汇报）。
+   */
+  consumeForThreads(threadIds: readonly string[]): PendingInstruction[] {
+    const wanted = new Set(threadIds);
+    return takePending((p) => !!p.threadId && wanted.has(p.threadId));
+  },
+
+  /** 是否有属于指定对话的 pending 指令（只读，不消费；钩子用来快速判断要不要往下走） */
+  hasPendingForThreads(threadIds: readonly string[]): boolean {
+    const wanted = new Set(threadIds);
+    return readStore().pending.some((p) => !!p.threadId && wanted.has(p.threadId));
   },
 
   /**
    * 用户在 UI 上手动取消一条 pending（比如插错了）
    */
   cancel(id: string): boolean {
-    const store = readStore();
-    const before = store.pending.length;
-    store.pending = store.pending.filter((p) => p.id !== id);
-    if (store.pending.length === before) return false;
-    pruneHistory(store);
-    writeStore(store);
-    return true;
+    return withLock(() => {
+      const store = readStore();
+      const before = store.pending.length;
+      store.pending = store.pending.filter((p) => p.id !== id);
+      if (store.pending.length === before) return false;
+      pruneHistory(store);
+      writeStore(store);
+      return true;
+    });
   },
 
   /**
    * 清空 pending 队列（不动 history）
    */
   clearPending(): number {
-    const store = readStore();
-    const n = store.pending.length;
-    store.pending = [];
-    pruneHistory(store);
-    writeStore(store);
-    return n;
+    return withLock(() => {
+      const store = readStore();
+      const n = store.pending.length;
+      store.pending = [];
+      pruneHistory(store);
+      writeStore(store);
+      return n;
+    });
   },
 };
