@@ -1,20 +1,30 @@
-/* 消息流末尾的“AI 执行中 · 用时 N 秒”：秒数每秒增加，文字上有一道高光从左扫到右 */
-.wk { margin: 18px 0; font-size: 14px; font-variant-numeric: tabular-nums; }
+/* 消息流末尾的“[Cursor 图标] 执行中 · 用时 N 秒”：秒数每秒增加，图标和文字上有一道高光从左扫到右 */
+.wk { display: flex; align-items: center; gap: 8px; margin: 18px 0; font-size: 14px; font-variant-numeric: tabular-nums; }
 
+/* 同一道高光：文字用 background-clip:text，图标用 mask（Cursor logo，和侧栏是同一个文件） */
+.shimmer,
+.shimmer-fill {
+  background: linear-gradient(90deg, var(--shimmer-base) 0%, var(--shimmer-base) 40%, var(--shimmer-peak) 50%, var(--shimmer-base) 60%, var(--shimmer-base) 100%) 100% 0 / 250% 100% no-repeat;
+  animation: shimmer-sweep 2s linear infinite;
+}
 .shimmer {
   color: var(--text-dim); /* 不支持 background-clip:text 的浏览器退路 */
-  background: linear-gradient(90deg, var(--shimmer-base) 0%, var(--shimmer-base) 40%, var(--shimmer-peak) 50%, var(--shimmer-base) 60%, var(--shimmer-base) 100%) 100% 0 / 250% 100% no-repeat;
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
-  animation: shimmer-sweep 2s linear infinite;
+}
+.wk-logo {
+  flex: none; width: 18px; height: 18px;
+  -webkit-mask: url('/img/cursor.svg') center / contain no-repeat;
+  mask: url('/img/cursor.svg') center / contain no-repeat;
 }
 @keyframes shimmer-sweep {
   from { background-position: 100% 0; }
   to { background-position: 0% 0; }
 }
 
-/* 系统要求减少动效：只留静态文字，秒数照常增加 */
+/* 系统要求减少动效：只留静态文字和图标，秒数照常增加 */
 @media (prefers-reduced-motion: reduce) {
   .shimmer { animation: none; background: none; -webkit-text-fill-color: currentColor; }
+  .shimmer-fill { animation: none; background: var(--text-dim); }
 }

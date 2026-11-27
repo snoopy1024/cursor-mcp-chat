@@ -1,6 +1,6 @@
 // 消息流的末尾（永远在最后一条消息下面）：
 //   ① 发送中 / 发送失败的气泡（见 core/outbox.js）
-//   ② “AI 执行中 · 用时 47 秒”：AI 还没返回结果时，秒数每秒增加，文字有一道高光从左扫到右
+//   ② “[Cursor 图标] 执行中 · 用时 47 秒”：AI 还没返回结果时，秒数每秒增加，图标和文字有一道高光从左扫到右
 import { store, activeThread } from '../core/state.js';
 import { outbox } from '../core/outbox.js';
 import { presence } from '../core/thread-state.js';
@@ -14,8 +14,9 @@ import { createPendingEl } from './message-bubble.js';
  */
 export function mountChatTail(root, keepBottom) {
   const pend = h('div', { class: 'tail-pend' });
+  const wkLogo = h('span', { class: 'wk-logo shimmer-fill', 'aria-hidden': 'true' });
   const wkText = h('span', { class: 'shimmer' });
-  const wk = h('div', { class: 'wk hidden', role: 'status', 'aria-live': 'off' }, wkText);
+  const wk = h('div', { class: 'wk hidden', role: 'status', 'aria-live': 'off' }, wkLogo, wkText);
   root.append(pend, wk);
 
   let pendCount = 0;
@@ -35,7 +36,7 @@ export function mountChatTail(root, keepBottom) {
     const running = !!t && presence(t) === 'running';
     if (running) {
       const start = runStart(store.get('messages')[t.id] || [], t);
-      wkText.textContent = `AI 执行中 · 用时 ${fmtElapsed(Date.now() - start)}`;
+      wkText.textContent = `执行中 · 用时 ${fmtElapsed(Date.now() - start)}`;
     }
     if (running === working) return;
     working = running;
