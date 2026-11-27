@@ -28,6 +28,8 @@ export declare class WebServer {
     private static readonly HARD_CAP_MS;
     private static readonly FUSE_IDLE_MS;
     private lastHumanActivityAt;
+    private static readonly PAGE_RECONNECT_WINDOW_SECONDS;
+    private static readonly PAGE_RECONNECT_GRACE_MS;
     private hub;
     private readonly processKey;
     static readonly MAX_WAIT_SECONDS: number;

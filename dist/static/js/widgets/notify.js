@@ -33,12 +33,17 @@ function waitingCount() {
 }
 
 function refreshTitle() {
+  // 断线的页面里「等你回复」是过期状态，不能再显示计数，也方便一眼认出已经失效的旧标签页
+  if (!store.get('connected')) {
+    document.title = `已断开 · ${BASE_TITLE}`;
+    return;
+  }
   const n = waitingCount();
   document.title = n ? `(${n}) 等你回复 · ${BASE_TITLE}` : BASE_TITLE;
 }
 
 export function initNotify() {
-  store.on('threads', refreshTitle);
+  store.on(['threads', 'connected'], refreshTitle);
 
   // 浏览器要求用户手势后才能出声 / 申请通知权限
   const unlock = () => {
@@ -51,9 +56,12 @@ export function initNotify() {
   document.addEventListener('pointerdown', unlock);
   document.addEventListener('keydown', unlock);
 
-  // 页面在后台、AI 又在等你时，隔一会儿再提醒一次
+  // 页面在后台、AI 又在等你时，隔一会儿再提醒一次。
+  // 必须是连着服务器的页面才提醒：断线页面的 waiting 状态是过期的，不判断的话会一直响下去。
   setInterval(() => {
-    if ((document.hidden || !document.hasFocus()) && waitingCount() > 0) beep([740, 988]);
+    if (store.get('connected') && (document.hidden || !document.hasFocus()) && waitingCount() > 0) {
+      beep([740, 988]);
+    }
   }, REPEAT_RING_MS);
 }
 

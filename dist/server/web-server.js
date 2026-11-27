@@ -17,6 +17,7 @@ import { ImageToTextService } from '../utils/image-to-text-service.js';
 import { performanceMonitor } from '../utils/performance-monitor.js';
 import { SessionStorage } from '../utils/session-storage.js';
 import { PendingInstructionStore } from '../utils/pending-instruction-store.js';
+import { waitUntil } from '../utils/wait-until.js';
 import { VERSION } from '../index.js';
 import { HubService } from './hub/hub-service.js';
 import { registerThreadRoutes } from './routes/threads.js';
@@ -46,6 +47,9 @@ export class WebServer {
     // 熔断：用户连续这么久没有任何操作（回复/排队），才通知 AI 彻底结束（默认 1 小时）。
     static FUSE_IDLE_MS = Math.max(5, Math.floor(Number(process.env['MCP_FUSE_IDLE_SECONDS'])) || 3600) * 1000;
     lastHumanActivityAt = Date.now();
+    // 自动开页前等旧标签页重连：只在进程启动后的这段时间内生效，最多等这么久（毫秒）
+    static PAGE_RECONNECT_WINDOW_SECONDS = 60;
+    static PAGE_RECONNECT_GRACE_MS = 12000;
     hub;
     processKey = `${process.pid}-${Date.now().toString(36)}`;
     // 单次 wait_feedback 最长阻塞秒数，默认 240。阻塞期间由 utils/progress-keepalive 发 progress 心跳，
@@ -977,10 +981,20 @@ export class WebServer {
         const url = this.generateFeedbackUrl(sessionId);
         logger.info(`打开反馈页面: ${url}`);
         // 已有页面连着（Socket.IO 客户端在线）就不弹新标签，页面会自动拉到新会话
-        const clients = this.io?.engine?.clientsCount ?? 0;
+        const clientCount = () => this.io?.engine?.clientsCount ?? 0;
+        const clients = clientCount();
         if (clients > 0) {
             logger.info(`已有 ${clients} 个客户端连接，跳过自动打开浏览器`);
             return;
+        }
+        // 进程刚启动（多半是 MCP 重启）时，旧标签页的 Socket.IO 还在退避重连，几秒内就会连回来。
+        // 先等一等再决定要不要开新标签，否则每重启一次就多出一个重复标签页。
+        if (process.uptime() < WebServer.PAGE_RECONNECT_WINDOW_SECONDS) {
+            const reconnected = await waitUntil(() => clientCount() > 0, WebServer.PAGE_RECONNECT_GRACE_MS);
+            if (reconnected) {
+                logger.info(`旧页面已重连（${clientCount()} 个客户端），跳过自动打开浏览器`);
+                return;
+            }
         }
         // Windows 服务（SYSTEM / Session 0）里 open() 弹出的浏览器用户桌面看不见：
         // 配置 MCP_BROWSER_OPEN_TASK 后，改为触发以登录用户身份注册的计划任务来开浏览器
