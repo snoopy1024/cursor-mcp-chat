@@ -1,6 +1,7 @@
 // 钩子路由：判断“这次工具调用属于哪个网页对话”，避免把 A 项目的指令注入到 B 项目的 AI 里。
 //
 // 来源（按优先级）：
+//   0. 线程上记着的 Cursor 对话 ID（claim-hook 认领的）
 //   1. 学到的路由：AI 调 collect_feedback 时，钩子同时看到 Cursor 对话 ID 和它传的 title，记下对应关系
 //   2. 退路：工作区目录名 == 网页对话标题（规则里要求 AI 把项目名当 title）
 // 两者都对不上就不注入——指令留在队列里，等 AI 下次汇报/检查时照常取走，宁可慢也不串线。
@@ -93,6 +94,10 @@ export function learnRoute(payload: HookPayload): void {
 /** 这次工具调用属于哪些网页对话 */
 export function resolveThreadIds(payload: HookPayload): string[] {
   const conversationId = conversationOf(payload);
+  // 1. 线程已经绑定了这个 Cursor 对话（认领成功过）：最准
+  const bound = conversationId ? ThreadStore.findByConversation(conversationId) : undefined;
+  if (bound) return [bound.id];
+  // 2. 以前学到的对应关系
   const routed = conversationId ? readRoutes()[conversationId] : undefined;
   if (routed && ThreadStore.get(routed.threadId)) return [routed.threadId];
 

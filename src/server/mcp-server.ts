@@ -14,6 +14,7 @@ import { logger } from '../utils/logger.js';
 import { WebServer } from './web-server.js';
 import { PendingInstructionStore } from '../utils/pending-instruction-store.js';
 import { buildPendingToolContent } from '../utils/pending-images.js';
+import { ConversationClaims, claimKey } from '../utils/conversation-claims.js';
 import { safeWaitSeconds, startProgressKeepalive } from '../utils/progress-keepalive.js';
 
 // 连接存活探测间隔（毫秒），用 ping 请求（双向）发现 transport 是否已断。
@@ -188,8 +189,11 @@ export class MCPServer {
         const timeoutSeconds = this.config.dialogTimeout;
         await this.ensureWebServer();
         const rawTitle = [args['title'], args['project']].find((v) => typeof v === 'string' && v.trim()) as string | undefined;
+        // 钩子在工具执行前认领了“这次调用来自哪个 Cursor 对话”（没装钩子时没有，回退到按 title 归并）
+        const claim = ConversationClaims.take(claimKey(args));
         const session = await this.webServer.createFeedbackSession(workSummary, timeoutSeconds, {
-          ...(rawTitle ? { title: rawTitle.trim() } : {})
+          ...(rawTitle ? { title: rawTitle.trim() } : {}),
+          ...(claim ? { conversationId: claim.conversationId, ...(claim.chatName ? { chatName: claim.chatName } : {}) } : {})
         });
         logger.mcp('collect_feedback', { work_summary: workSummary, session_id: session.session_id }, session);
         return {

@@ -899,7 +899,7 @@ export class WebServer {
   async createFeedbackSession(
     workSummary: string,
     timeoutSeconds: number,
-    opts: { title?: string; openPage?: boolean } = {}
+    opts: { title?: string; openPage?: boolean; conversationId?: string; chatName?: string } = {}
   ): Promise<FeedbackSessionSnapshot> {
     if (!this.isServerRunning) {
       await this.start();
@@ -932,7 +932,9 @@ export class WebServer {
         sessionId,
         workSummary,
         title: opts.title,
-        standby
+        standby,
+        conversationId: opts.conversationId,
+        chatName: opts.chatName
       }).id;
     } catch (error) {
       logger.warn('写入对话线程失败（不影响反馈流程）:', error);

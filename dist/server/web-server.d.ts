@@ -91,6 +91,8 @@ export declare class WebServer {
     createFeedbackSession(workSummary: string, timeoutSeconds: number, opts?: {
         title?: string;
         openPage?: boolean;
+        conversationId?: string;
+        chatName?: string;
     }): Promise<FeedbackSessionSnapshot>;
     /**
      * 最多阻塞 waitSeconds 秒（不超过 MAX_WAIT_SECONDS）；调用方负责在阻塞期间发 progress 心跳。

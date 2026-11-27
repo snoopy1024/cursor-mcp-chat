@@ -15,14 +15,6 @@
 .msg.ai { align-items: flex-start; }
 .msg.user { justify-content: flex-end; }
 
-.avatar {
-  flex: none; width: 28px; height: 28px; border-radius: 50%;
-  display: grid; place-items: center;
-  font-size: 11px; font-weight: 700; color: #fff;
-  background: linear-gradient(135deg, var(--accent), #8a5cf5);
-  margin-top: 1px;
-}
-
 .msg-col { min-width: 0; max-width: 100%; }
 .msg.ai .msg-col { flex: 1; }
 .msg.user .msg-col { max-width: 82%; display: flex; flex-direction: column; align-items: flex-end; }

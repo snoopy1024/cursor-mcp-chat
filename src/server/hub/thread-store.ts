@@ -45,8 +45,13 @@ export interface ThreadMessage {
 
 export interface ThreadMeta {
   id: string;
+  /** 列表里显示的标题：优先是 Cursor 里这个对话的名字，拿不到时用 AI 传的 title */
   title: string;
-  titleSource: 'ai' | 'auto';
+  titleSource: 'cursor' | 'ai' | 'auto';
+  /** AI 调 collect_feedback 时传的 title，没有对话信息（钩子没装）时靠它归并汇报 */
+  aiTitle?: string | undefined;
+  /** Cursor 的对话 ID（来自钩子）：同一个对话的汇报一定归到同一个线程，不同对话各自独立 */
+  conversationId?: string | undefined;
   processKey?: string | undefined;
   createdAt: number;
   updatedAt: number;
@@ -143,10 +148,23 @@ export const ThreadStore = {
     return readIndex().find((t) => t.id === id);
   },
 
-  findByTitle(title: string): ThreadMeta | undefined {
+  /**
+   * 按 AI 传的标题找线程（同时也认显示标题）。
+   * unclaimedOnly：只找还没绑定 Cursor 对话 ID 的老线程，用来把它“认领”给第一个带对话 ID 的汇报。
+   */
+  findByTitle(title: string, opts: { unclaimedOnly?: boolean } = {}): ThreadMeta | undefined {
     const key = title.trim().toLowerCase();
     if (!key) return undefined;
-    return readIndex().find((t) => t.title.trim().toLowerCase() === key);
+    return readIndex().find(
+      (t) =>
+        (!opts.unclaimedOnly || !t.conversationId) &&
+        ((t.aiTitle ?? '').trim().toLowerCase() === key || t.title.trim().toLowerCase() === key)
+    );
+  },
+
+  findByConversation(conversationId: string): ThreadMeta | undefined {
+    if (!conversationId) return undefined;
+    return readIndex().find((t) => t.conversationId === conversationId);
   },
 
   /** 没有标题时：同一个 MCP 进程的汇报归到同一个“自动命名”线程 */
@@ -154,12 +172,20 @@ export const ThreadStore = {
     return readIndex().find((t) => t.titleSource === 'auto' && t.processKey === processKey);
   },
 
-  create(input: { title: string; titleSource: 'ai' | 'auto'; processKey?: string | undefined }): ThreadMeta {
+  create(input: {
+    title: string;
+    titleSource: 'cursor' | 'ai' | 'auto';
+    aiTitle?: string | undefined;
+    conversationId?: string | undefined;
+    processKey?: string | undefined;
+  }): ThreadMeta {
     const now = Date.now();
     const meta: ThreadMeta = {
       id: `t_${now.toString(36)}_${randomUUID().slice(0, 6)}`,
       title: input.title.slice(0, 60),
       titleSource: input.titleSource,
+      aiTitle: input.aiTitle,
+      conversationId: input.conversationId,
       processKey: input.processKey,
       createdAt: now,
       updatedAt: now,

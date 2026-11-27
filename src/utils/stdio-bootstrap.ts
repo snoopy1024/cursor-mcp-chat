@@ -92,8 +92,10 @@ if (isStdioMcp) {
   process.stdin.on('error', e => diagLog('[stdin ERROR]', e.message));
   process.stdout.on('error', e => diagLog('[stdout ERROR]', e.message));
 
-  // 每 1 秒打一次活
-  setInterval(() => diagLog('[alive] uptime=' + process.uptime().toFixed(2) + 's'), 1000).unref();
+  // “还活着”的心跳只在排查传输问题时才需要（MCP_STDIO_DIAG_ALIVE=1）；默认不开，免得每个进程每秒都写一次磁盘
+  if (process.env['MCP_STDIO_DIAG_ALIVE'] === '1') {
+    setInterval(() => diagLog('[alive] uptime=' + process.uptime().toFixed(2) + 's'), 1000).unref();
+  }
 }
 
 export const STDIO_BOOTSTRAP_ACTIVE = isStdioMcp;

@@ -829,7 +829,9 @@ export class WebServer {
                 sessionId,
                 workSummary,
                 title: opts.title,
-                standby
+                standby,
+                conversationId: opts.conversationId,
+                chatName: opts.chatName
             }).id;
         }
         catch (error) {

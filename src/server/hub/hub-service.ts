@@ -43,10 +43,18 @@ export class HubService {
     workSummary: string;
     title?: string | undefined;
     standby: boolean;
+    /** 钩子认领到的 Cursor 对话 ID 和对话标题（没装钩子时都没有） */
+    conversationId?: string | undefined;
+    chatName?: string | undefined;
   }): ThreadMeta {
     const title = p.title?.trim();
+    const chatName = p.chatName?.trim();
     let thread: ThreadMeta | undefined;
-    if (title) {
+    if (p.conversationId) {
+      // 知道是哪个 Cursor 对话：严格按对话归并；同名 title 的另一个对话不会被混进来
+      thread = ThreadStore.findByConversation(p.conversationId);
+      if (!thread && title) thread = ThreadStore.findByTitle(title, { unclaimedOnly: true }); // 认领老线程
+    } else if (title) {
       thread = ThreadStore.findByTitle(title);
     } else if (p.standby && this.lastThreadId) {
       thread = ThreadStore.get(this.lastThreadId);
@@ -55,8 +63,10 @@ export class HubService {
     }
     if (!thread) {
       thread = ThreadStore.create({
-        title: title || deriveTitle(p.workSummary),
-        titleSource: title ? 'ai' : 'auto',
+        title: chatName || title || deriveTitle(p.workSummary),
+        titleSource: chatName ? 'cursor' : title ? 'ai' : 'auto',
+        aiTitle: title,
+        conversationId: p.conversationId,
         processKey: this.processKey,
       });
     }
@@ -74,9 +84,26 @@ export class HubService {
       statusSince: Date.now(),
       waitingSessionId: p.sessionId,
       lastSessionId: p.sessionId,
+      ...this.identityPatch(thread, { title, chatName, conversationId: p.conversationId }),
     });
     this.pushThread(meta);
     return meta ?? thread;
+  }
+
+  /** 新信息补进线程：绑定对话 ID、记下 AI 的 title、对话在 Cursor 里被改名时跟着改 */
+  private identityPatch(
+    thread: ThreadMeta,
+    info: { title: string | undefined; chatName: string | undefined; conversationId: string | undefined }
+  ): Partial<ThreadMeta> {
+    const patch: Partial<ThreadMeta> = {};
+    if (info.conversationId && thread.conversationId !== info.conversationId) patch.conversationId = info.conversationId;
+    if (info.title && !thread.aiTitle) patch.aiTitle = info.title;
+    if (info.chatName && thread.title !== info.chatName) {
+      patch.title = info.chatName;
+      patch.titleSource = 'cursor';
+      if (!thread.aiTitle && !patch.aiTitle && thread.titleSource === 'ai') patch.aiTitle = thread.title;
+    }
+    return patch;
   }
 
   /** 用户通过页面回复了 AI */

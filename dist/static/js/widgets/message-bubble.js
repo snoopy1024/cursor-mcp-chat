@@ -50,7 +50,6 @@ function buildAi(m) {
   return h(
     'div',
     { class: 'msg ai', dataset: { id: m.id } },
-    h('div', { class: 'avatar', text: 'AI' }),
     h('div', { class: 'msg-col' }, body, h('div', { class: 'msg-foot' }, h('span', { text: fmtTime(m.ts) }), copyButton(() => m.text)))
   );
 }

@@ -27,7 +27,12 @@ export declare class HubService {
         workSummary: string;
         title?: string | undefined;
         standby: boolean;
+        /** 钩子认领到的 Cursor 对话 ID 和对话标题（没装钩子时都没有） */
+        conversationId?: string | undefined;
+        chatName?: string | undefined;
     }): ThreadMeta;
+    /** 新信息补进线程：绑定对话 ID、记下 AI 的 title、对话在 Cursor 里被改名时跟着改 */
+    private identityPatch;
     /** 用户通过页面回复了 AI */
     recordUserReply(p: {
         threadId: string;

@@ -85,11 +85,21 @@ export const ThreadStore = {
             return undefined;
         return readIndex().find((t) => t.id === id);
     },
-    findByTitle(title) {
+    /**
+     * 按 AI 传的标题找线程（同时也认显示标题）。
+     * unclaimedOnly：只找还没绑定 Cursor 对话 ID 的老线程，用来把它“认领”给第一个带对话 ID 的汇报。
+     */
+    findByTitle(title, opts = {}) {
         const key = title.trim().toLowerCase();
         if (!key)
             return undefined;
-        return readIndex().find((t) => t.title.trim().toLowerCase() === key);
+        return readIndex().find((t) => (!opts.unclaimedOnly || !t.conversationId) &&
+            ((t.aiTitle ?? '').trim().toLowerCase() === key || t.title.trim().toLowerCase() === key));
+    },
+    findByConversation(conversationId) {
+        if (!conversationId)
+            return undefined;
+        return readIndex().find((t) => t.conversationId === conversationId);
     },
     /** 没有标题时：同一个 MCP 进程的汇报归到同一个“自动命名”线程 */
     findByProcessKey(processKey) {
@@ -101,6 +111,8 @@ export const ThreadStore = {
             id: `t_${now.toString(36)}_${randomUUID().slice(0, 6)}`,
             title: input.title.slice(0, 60),
             titleSource: input.titleSource,
+            aiTitle: input.aiTitle,
+            conversationId: input.conversationId,
             processKey: input.processKey,
             createdAt: now,
             updatedAt: now,
