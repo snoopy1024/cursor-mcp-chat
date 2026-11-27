@@ -13,11 +13,16 @@ import { randomUUID } from 'crypto';
 import { ImageData } from '../../types/index.js';
 import { PendingInstruction, PendingInstructionStore } from '../../utils/pending-instruction-store.js';
 import { ThreadStore, ThreadMeta, ThreadMessage, StoredImage, publicMessage, deriveTitle } from './thread-store.js';
+import { Liveness } from './liveness.js';
 
 type Emit = (event: string, payload: unknown) => void;
 
-/** 推给页面的线程信息：等你回复的线程多带一个熔断时刻 */
-export type ThreadView = ThreadMeta & { deadlineAt?: number };
+/**
+ * 推给页面的线程信息：等你回复的线程多带
+ *   deadlineAt  熔断时刻
+ *   alive       AI 是否还卡在 wait_feedback 等网页输入（false = Cursor 那边已停止，回复发过去也没人收）
+ */
+export type ThreadView = ThreadMeta & { deadlineAt?: number; alive?: boolean };
 
 /** 标题最长字数（和 ThreadStore.create 的截断保持一致） */
 export const MAX_TITLE_LENGTH = 60;
@@ -35,6 +40,8 @@ const NO_CLOCK: ThreadClock = { deadlineOf: () => undefined, touch: () => undefi
 export class HubService {
   /** 本进程最近使用的线程：AI 续等（work_summary 为 "."）且没带标题时归到它 */
   private lastThreadId: string | undefined;
+  /** 每个线程上一次推给页面的“指纹”：用来发现钩子 / 别的进程改了状态 */
+  private readonly pushed = new Map<string, string>();
 
   constructor(
     private readonly emit: Emit,
@@ -42,19 +49,44 @@ export class HubService {
     private readonly clock: ThreadClock = NO_CLOCK
   ) {}
 
-  /** 等你回复的线程附上熔断时刻，页面据此显示剩余 mm:ss */
+  /** 等你回复的线程附上熔断时刻和存活状态，页面据此显示剩余 mm:ss / 禁用发送 */
   view(meta: ThreadMeta): ThreadView {
     if (meta.status !== 'waiting') return meta;
     const deadlineAt = this.clock.deadlineOf(meta.id);
-    return deadlineAt === undefined ? meta : { ...meta, deadlineAt };
+    const alive = Liveness.isAlive(meta.id);
+    return deadlineAt === undefined ? { ...meta, alive } : { ...meta, deadlineAt, alive };
   }
 
   list(): ThreadView[] {
-    return ThreadStore.list().map((t) => this.view(t));
+    return ThreadStore.list().map((t) => this.remember(this.view(t)));
+  }
+
+  private static fingerprint(v: ThreadView): string {
+    return [v.status, v.statusSince, v.waitingSessionId ?? '', v.alive ?? '', v.title, v.updatedAt].join('|');
+  }
+
+  private remember(view: ThreadView): ThreadView {
+    this.pushed.set(view.id, HubService.fingerprint(view));
+    return view;
   }
 
   private pushThread(meta: ThreadMeta | undefined): void {
-    if (meta) this.emit('hub:thread', this.view(meta));
+    if (meta) this.emit('hub:thread', this.remember(this.view(meta)));
+  }
+
+  /**
+   * 对账：线程状态可能被本进程之外的人改掉（stop 钩子判定对话结束、别的 MCP 进程、
+   * AI 被中止后心跳过期），本进程不会收到回调。定时调用，发现与上次推给页面的不一样就补推。
+   * 头一次见到的线程只记录，不推（页面加载时已经拿到了）。
+   */
+  syncExternal(): void {
+    for (const meta of ThreadStore.list()) {
+      const view = this.view(meta);
+      const fp = HubService.fingerprint(view);
+      const prev = this.pushed.get(meta.id);
+      this.pushed.set(meta.id, fp);
+      if (prev !== undefined && prev !== fp) this.emit('hub:thread', view);
+    }
   }
 
   /** 用户在这个对话里有操作，熔断时刻往后推了：只推时刻，不刷整条线程信息 */
@@ -138,6 +170,8 @@ export class HubService {
       lastSessionId: p.sessionId,
       ...this.identityPatch(thread, { title, chatName, conversationId: p.conversationId }),
     });
+    // AI 刚调用过 collect_feedback，马上会去 wait_feedback：从现在起计“还活着”
+    Liveness.beat(thread.id, 'idle');
     this.pushThread(meta);
     return meta ?? thread;
   }

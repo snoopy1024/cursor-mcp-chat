@@ -204,7 +204,7 @@ export class MCPServer {
             await this.ensureWebServer();
             const stopKeepalive = startProgressKeepalive(extra, waitSeconds, '等待用户回复中');
             try {
-                const result = await this.webServer.waitForFeedback(sessionId, waitSeconds);
+                const result = await this.webServer.waitForFeedback(sessionId, waitSeconds, extra.signal);
                 return this.formatFeedbackSessionResult(result, true);
             }
             finally {
@@ -220,6 +220,7 @@ export class MCPServer {
         }, async (args) => {
             const sessionId = typeof args['session_id'] === 'string' ? args['session_id'] : '';
             await this.ensureWebServer();
+            this.webServer.touchSessionAlive(sessionId);
             const result = this.webServer.pollFeedback(sessionId);
             return this.formatFeedbackSessionResult(result);
         });

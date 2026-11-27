@@ -12,9 +12,14 @@ import { ImageData } from '../../types/index.js';
 import { PendingInstruction } from '../../utils/pending-instruction-store.js';
 import { ThreadMeta, StoredImage } from './thread-store.js';
 type Emit = (event: string, payload: unknown) => void;
-/** 推给页面的线程信息：等你回复的线程多带一个熔断时刻 */
+/**
+ * 推给页面的线程信息：等你回复的线程多带
+ *   deadlineAt  熔断时刻
+ *   alive       AI 是否还卡在 wait_feedback 等网页输入（false = Cursor 那边已停止，回复发过去也没人收）
+ */
 export type ThreadView = ThreadMeta & {
     deadlineAt?: number;
+    alive?: boolean;
 };
 /** 标题最长字数（和 ThreadStore.create 的截断保持一致） */
 export declare const MAX_TITLE_LENGTH = 60;
@@ -31,11 +36,21 @@ export declare class HubService {
     private readonly clock;
     /** 本进程最近使用的线程：AI 续等（work_summary 为 "."）且没带标题时归到它 */
     private lastThreadId;
+    /** 每个线程上一次推给页面的“指纹”：用来发现钩子 / 别的进程改了状态 */
+    private readonly pushed;
     constructor(emit: Emit, processKey: string, clock?: ThreadClock);
-    /** 等你回复的线程附上熔断时刻，页面据此显示剩余 mm:ss */
+    /** 等你回复的线程附上熔断时刻和存活状态，页面据此显示剩余 mm:ss / 禁用发送 */
     view(meta: ThreadMeta): ThreadView;
     list(): ThreadView[];
+    private static fingerprint;
+    private remember;
     private pushThread;
+    /**
+     * 对账：线程状态可能被本进程之外的人改掉（stop 钩子判定对话结束、别的 MCP 进程、
+     * AI 被中止后心跳过期），本进程不会收到回调。定时调用，发现与上次推给页面的不一样就补推。
+     * 头一次见到的线程只记录，不推（页面加载时已经拿到了）。
+     */
+    syncExternal(): void;
     /** 用户在这个对话里有操作，熔断时刻往后推了：只推时刻，不刷整条线程信息 */
     pushDeadline(threadId: string): void;
     /** 用户在聊天页里改标题。返回新的线程信息；标题为空/对话不存在返回 undefined */

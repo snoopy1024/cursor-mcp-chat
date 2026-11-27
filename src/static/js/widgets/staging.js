@@ -9,13 +9,14 @@ import { openLightbox } from './lightbox.js';
 const SEND_TITLE = {
   reply: '作为回复发给 AI',
   queue: '发出去：AI 调用下一个工具时就会收到',
+  offline: '对话已停止：请回到 Cursor 发一条消息，AI 重新汇报后再发',
   none: '当前对话不能发送',
 };
 
 /**
  * @param root     挂载容器
  * @param opts.onSend(item)  点 ↑ 时调用（发送逻辑在输入框里）
- * @param opts.getMode()     当前发送方式：'reply' | 'queue' | 'none'
+ * @param opts.getMode()     当前发送方式：'reply' | 'queue' | 'offline' | 'none'
  * @param opts.isBusy(id)    这张卡片是否正在发送中
  * @returns { render }       输入框状态变化后，让待发送区跟着刷新
  */
@@ -84,7 +85,7 @@ export function mountStaging(root, { onSend, getMode, isBusy }) {
       type: 'button',
       title: SEND_TITLE[mode] || SEND_TITLE.none,
       text: '↑',
-      disabled: busy || mode === 'none',
+      disabled: busy || mode === 'none' || mode === 'offline',
       onClick: () => onSend(item),
     });
     const text = item.text

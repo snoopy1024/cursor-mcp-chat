@@ -34,6 +34,7 @@ export declare class WebServer {
     private startedAtMs;
     private hub;
     private consumedWatcher;
+    private threadSyncWatcher;
     private readonly processKey;
     static readonly MAX_WAIT_SECONDS: number;
     static readonly MIN_WAIT_SECONDS: number;
@@ -104,8 +105,13 @@ export declare class WebServer {
     }): Promise<FeedbackSessionSnapshot>;
     /**
      * 最多阻塞 waitSeconds 秒（不超过 MAX_WAIT_SECONDS）；调用方负责在阻塞期间发 progress 心跳。
+     *
+     * 阻塞期间会给这个对话持续打「AI 还在等」的心跳；signal 被取消（Cursor 里点了停止 / 关了对话）
+     * 就立刻收口，并记下“被取消”——一小段缓冲后网页就会知道这个对话已经没人在等了。
      */
-    waitForFeedback(sessionId: string, waitSeconds?: number): Promise<FeedbackSessionSnapshot>;
+    waitForFeedback(sessionId: string, waitSeconds?: number, signal?: AbortSignal): Promise<FeedbackSessionSnapshot>;
+    /** AI 查询了会话（poll_feedback）：它还活着，只是没在阻塞等，给这个对话续一次心跳 */
+    touchSessionAlive(sessionId: string): void;
     /** AI 已经拿到了这个会话里用户的回复：在对话记录里标记「已取走」（失败不影响送达） */
     markReplyDelivered(sessionId: string): void;
     /**

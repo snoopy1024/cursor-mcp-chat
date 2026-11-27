@@ -23,7 +23,9 @@ import { waitUntil } from '../utils/wait-until.js';
 import { VERSION } from '../index.js';
 import { HubService } from './hub/hub-service.js';
 import { ConsumedWatcher } from './hub/consumed-watcher.js';
+import { ThreadSyncWatcher } from './hub/thread-sync-watcher.js';
 import { ThreadStore } from './hub/thread-store.js';
+import { HEARTBEAT_MS, Liveness } from './hub/liveness.js';
 import { registerThreadRoutes } from './routes/threads.js';
 /**
  * Web服务器类
@@ -62,6 +64,7 @@ export class WebServer {
     startedAtMs = 0;
     hub;
     consumedWatcher;
+    threadSyncWatcher;
     processKey = `${process.pid}-${Date.now().toString(36)}`;
     // 单次 wait_feedback 最长阻塞秒数，默认 1200（20 分钟）。阻塞期间由 utils/progress-keepalive 每 15 秒发 progress 心跳，
     // 躲过 Cursor 的 120 秒空闲超时；Cursor 自带代码里单次工具调用的总时长上限是 60 分钟，所以最多放到 3300（55 分钟）。
@@ -107,6 +110,11 @@ export class WebServer {
         this.consumedWatcher = new ConsumedWatcher({
             hasClients: () => (this.io?.engine?.clientsCount ?? 0) > 0,
             onConsumed: (items) => this.hub.recordConsumed(items)
+        });
+        // 钩子 / 别的进程改了线程状态、AI 不再等了（心跳过期）：定时对账，推给页面
+        this.threadSyncWatcher = new ThreadSyncWatcher({
+            hasClients: () => (this.io?.engine?.clientsCount ?? 0) > 0,
+            sync: () => this.hub.syncExternal()
         });
         this.setupMiddleware();
         this.setupRoutes();
@@ -913,8 +921,11 @@ export class WebServer {
     }
     /**
      * 最多阻塞 waitSeconds 秒（不超过 MAX_WAIT_SECONDS）；调用方负责在阻塞期间发 progress 心跳。
+     *
+     * 阻塞期间会给这个对话持续打「AI 还在等」的心跳；signal 被取消（Cursor 里点了停止 / 关了对话）
+     * 就立刻收口，并记下“被取消”——一小段缓冲后网页就会知道这个对话已经没人在等了。
      */
-    async waitForFeedback(sessionId, waitSeconds = WebServer.MAX_WAIT_SECONDS) {
+    async waitForFeedback(sessionId, waitSeconds = WebServer.MAX_WAIT_SECONDS, signal) {
         const initial = this.pollFeedback(sessionId);
         if (initial.status !== 'waiting')
             return initial;
@@ -922,22 +933,43 @@ export class WebServer {
         if (!session || session.status !== 'waiting')
             return this.pollFeedback(sessionId);
         const waitMs = Math.min(Math.max(1, Math.floor(waitSeconds)) * 1000, WebServer.MAX_WAIT_SECONDS * 1000);
+        const threadId = session.threadId;
+        const beat = (state) => {
+            if (threadId)
+                Liveness.beat(threadId, state);
+        };
         return new Promise((resolve) => {
             let settled = false;
+            let aborted = false;
             let timer = null;
+            let heartbeat = null;
+            const onAbort = () => {
+                aborted = true;
+                finish();
+            };
             const finish = () => {
                 if (settled)
                     return;
                 settled = true;
                 if (timer)
                     clearTimeout(timer);
+                if (heartbeat)
+                    clearInterval(heartbeat);
+                signal?.removeEventListener('abort', onAbort);
                 if (session.waiters) {
                     const index = session.waiters.indexOf(finish);
                     if (index >= 0)
                         session.waiters.splice(index, 1);
                 }
+                // 正常返回：AI 马上会再来等（idle 留出思考时间）；被取消：多半是用户点了停止
+                beat(aborted ? 'aborted' : 'idle');
                 resolve(this.pollFeedback(sessionId));
             };
+            if (signal?.aborted) {
+                aborted = true;
+                finish();
+                return;
+            }
             session.waiters ??= [];
             session.waiters.push(finish);
             // 避免注册等待者和状态变化之间的竞态。
@@ -945,8 +977,18 @@ export class WebServer {
                 finish();
                 return;
             }
+            beat('waiting');
+            heartbeat = setInterval(() => beat('waiting'), HEARTBEAT_MS);
+            heartbeat.unref?.();
+            signal?.addEventListener('abort', onAbort, { once: true });
             timer = setTimeout(finish, waitMs);
         });
+    }
+    /** AI 查询了会话（poll_feedback）：它还活着，只是没在阻塞等，给这个对话续一次心跳 */
+    touchSessionAlive(sessionId) {
+        const session = this.sessionStorage.getSession(sessionId);
+        if (session?.threadId && session.status === 'waiting')
+            Liveness.beat(session.threadId, 'idle');
     }
     /** AI 已经拿到了这个会话里用户的回复：在对话记录里标记「已取走」（失败不影响送达） */
     markReplyDelivered(sessionId) {
@@ -1156,6 +1198,7 @@ export class WebServer {
             this.isServerRunning = true;
             this.startedAtMs = Date.now();
             this.consumedWatcher.start();
+            this.threadSyncWatcher.start();
             // 根据配置显示不同的启动信息
             const serverUrl = `http://localhost:${this.port}`;
             if (this.config.forcePort) {
@@ -1204,6 +1247,7 @@ export class WebServer {
             }
             // 4. 清理会话数据
             this.consumedWatcher.stop();
+            this.threadSyncWatcher.stop();
             this.sessionStorage.clear();
             this.sessionStorage.stopCleanupTimer();
             // 5. 等待所有异步操作完成
@@ -1230,6 +1274,7 @@ export class WebServer {
         try {
             // 清理所有活跃会话
             this.consumedWatcher.stop();
+            this.threadSyncWatcher.stop();
             for (const t of this.sessionTimers.values())
                 clearTimeout(t);
             this.sessionTimers.clear();

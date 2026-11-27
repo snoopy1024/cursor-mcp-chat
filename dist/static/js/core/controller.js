@@ -3,6 +3,7 @@ import { store, markSeen, persistSound } from './state.js';
 import { bus } from './bus.js';
 import { api } from './api.js';
 import { outbox } from './outbox.js';
+import { presence } from './thread-state.js';
 import { connectSocket } from './socket.js';
 import { toast } from '../widgets/toast.js';
 import { notifyNewReport } from '../widgets/notify.js';
@@ -53,7 +54,7 @@ export function createController() {
     const threads = store.get('threads');
     const session = new URLSearchParams(location.search).get('session');
     const bySession = session && threads.find((t) => t.waitingSessionId === session || t.lastSessionId === session);
-    const target = bySession || threads.find((t) => t.status === 'waiting') || [...threads].sort((a, b) => b.updatedAt - a.updatedAt)[0];
+    const target = bySession || threads.find((t) => presence(t) === 'result') || [...threads].sort((a, b) => b.updatedAt - a.updatedAt)[0];
     return target?.id ?? null;
   }
 

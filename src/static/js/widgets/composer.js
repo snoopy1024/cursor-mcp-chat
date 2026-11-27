@@ -2,6 +2,8 @@
 // AI 在等你 -> 直接回复；
 // AI 工作中 -> Enter 先放进上方的“待发送区”，点卡片的 ↑（或 ⌘/Ctrl+Enter）才发出，
 //              发出的指令 AI 调用下一个工具时就会收到
+// Cursor 那边已经没人在收（对话结束 / 被中止 / 被关闭）-> 发送按钮置灰，提示回 Cursor 发消息；
+//              AI 重新来等时自动恢复
 // 直接发出的消息会先在聊天里显示“发送中”气泡，服务端确认后变成正式消息，失败则标红并可重试（见 core/outbox.js）
 import { store, activeThread } from '../core/state.js';
 import { bus } from '../core/bus.js';
@@ -10,6 +12,7 @@ import { outbox } from '../core/outbox.js';
 import { staged } from '../core/staged.js';
 import { urlToImageData } from '../core/image-data.js';
 import { MAX_IMAGES } from '../core/limits.js';
+import { OFFLINE_NOTE, offlineReason } from '../core/thread-state.js';
 import { icon } from '../core/icons.js';
 import { h } from '../core/utils.js';
 import { createAttachments } from './image-attachments.js';
@@ -21,6 +24,8 @@ const END_TEXT = '好的，本次对话到此结束，谢谢。请不要再调�
 const END_QUEUE_TEXT = '用户希望结束本次对话：请在当前任务做完后收尾，不要再调用反馈工具。';
 const ACK_TIMEOUT_MS = 20000; // 回复发出后这么久还没收到服务端确认，就当发送失败
 const NO_CONNECTION = '连接中断，请等待重连后重试';
+const OFFLINE_FAIL = 'AI 已不在等你，请回到 Cursor 发一条消息后再重试';
+const canSend = (m) => m === 'reply' || m === 'queue';
 
 export function mountComposer(root, ctx) {
   const previews = h('div', { class: 'cp-previews hidden' });
@@ -28,6 +33,7 @@ export function mountComposer(root, ctx) {
   const fileInput = h('input', { type: 'file', accept: 'image/*', multiple: true, class: 'hidden' });
   const attachBtn = h('button', { class: 'cp-tool', type: 'button', title: '添加图片（也可直接粘贴 / 拖拽）', 'aria-label': '添加图片' }, icon('plus', 20));
   const hint = h('div', { class: 'cp-hint' });
+  const offlineNote = h('div', { class: 'cp-offline hidden', role: 'status' });
   const sendBtn = h('button', { class: 'cp-send', type: 'button' }, icon('arrowUp', 18));
   const boxEl = h('div', { class: 'cp-box' }, previews, h('div', { class: 'cp-line' }, attachBtn, ta, sendBtn));
 
@@ -37,7 +43,7 @@ export function mountComposer(root, ctx) {
   const dropOverlay = h('div', { class: 'drop-overlay', text: '松开以添加图片' });
   const stagingRoot = h('div', { class: 'stg hidden' });
 
-  root.append(h('div', { class: 'cp' }, h('div', { class: 'cp-inner' }, chips, stagingRoot, boxEl, hint)), fileInput, dropOverlay);
+  root.append(h('div', { class: 'cp' }, h('div', { class: 'cp-inner' }, chips, offlineNote, stagingRoot, boxEl, hint)), fileInput, dropOverlay);
 
   let busy = false; // 有一条回复正在发给服务端（等确认）
   let uploading = false; // 正在把图片传到服务器（加入待发送区时）
@@ -54,33 +60,47 @@ export function mountComposer(root, ctx) {
     isBusy: (id) => (inflight?.staged && inflight.id === id) || queueingIds.has(id),
   });
 
-  const modeOf = (t) => (!t ? 'none' : t.status === 'waiting' && t.waitingSessionId ? 'reply' : 'queue');
+  // none 没选对话 / offline Cursor 那边没人在收 / reply AI 在等你 / queue AI 在工作，先排队
+  const modeOf = (t) =>
+    !t ? 'none' : offlineReason(t) ? 'offline' : t.status === 'waiting' && t.waitingSessionId ? 'reply' : 'queue';
   const mode = () => modeOf(activeThread());
 
   function sync() {
     const m = mode();
-    const ended = activeThread()?.status === 'ended';
+    const reason = offlineReason(activeThread());
+    const open = canSend(m);
     const hasContent = !!ta.value.trim() || attachments.count() > 0;
     boxEl.classList.toggle('is-queue', m === 'queue');
-    ta.disabled = m === 'none';
-    attachBtn.disabled = m === 'none';
-    chips.classList.toggle('hidden', m === 'none' || (ended && m === 'queue'));
-    chipContinue.classList.toggle('hidden', m !== 'reply');
+    boxEl.classList.toggle('is-offline', m === 'offline');
+    ta.disabled = !open;
+    attachBtn.disabled = !open;
+    chips.classList.toggle('hidden', m !== 'reply');
     chipContinue.disabled = busy;
     chipEnd.disabled = busy;
-    sendBtn.disabled = busy || uploading || m === 'none' || !hasContent;
-    const sendLabel = uploading ? '上传中…' : busy ? '发送中…' : m === 'queue' ? '加入待发送' : '发送';
+    offlineNote.classList.toggle('hidden', m !== 'offline');
+    if (reason) offlineNote.textContent = OFFLINE_NOTE[reason];
+    sendBtn.disabled = busy || uploading || !open || !hasContent;
+    const sendLabel =
+      m === 'offline'
+        ? '对话已停止，请回到 Cursor 发消息'
+        : uploading
+          ? '上传中…'
+          : busy
+            ? '发送中…'
+            : m === 'queue'
+              ? '加入待发送'
+              : '发送';
     sendBtn.title = sendLabel;
     sendBtn.setAttribute('aria-label', sendLabel);
-    sendBtn.classList.toggle('is-loading', uploading || busy);
+    sendBtn.classList.toggle('is-loading', open && (uploading || busy));
     ta.placeholder =
       m === 'reply'
         ? '回复 AI…'
         : m === 'queue'
-          ? ended
-            ? '对话已结束：先写下来，等 AI 再次反馈时发出'
-            : 'AI 正在工作，可先写下要补充的内容…'
-          : '请先在左侧选择一个对话';
+          ? 'AI 正在工作，可先写下要补充的内容…'
+          : m === 'offline'
+            ? '请回 Cursor 发消息'
+            : '请先在左侧选择一个对话';
     const count = attachments.count();
     const imgHint = count ? `图片 ${count}/${MAX_IMAGES}` : `可粘贴/拖拽图片（最多 ${MAX_IMAGES} 张）`;
     hint.textContent =
@@ -117,7 +137,7 @@ export function mountComposer(root, ctx) {
   // opts.text：快捷语（继续/结束）只发这句话，不带输入框里的内容，也不动输入框
   function send(opts = {}) {
     const t = activeThread();
-    if (!t || mode() === 'none' || busy || uploading) return;
+    if (!t || !canSend(mode()) || busy || uploading) return;
 
     const own = opts.text === undefined;
     const text = (opts.text ?? ta.value).trim();
@@ -139,6 +159,8 @@ export function mountComposer(root, ctx) {
   async function deliver(job) {
     const t = store.get('threads').find((x) => x.id === job.threadId);
     if (!t) return outbox.fail(job.id, '对话已不存在');
+    // 重试时对话可能已经停了：别再发给没人收的对话
+    if (modeOf(t) === 'offline') return outbox.fail(job.id, OFFLINE_FAIL);
     outbox.sending(job.id);
 
     // AI 在等你：走 websocket，等服务端确认
@@ -153,7 +175,7 @@ export function mountComposer(root, ctx) {
       return;
     }
 
-    // AI 工作中 / 已结束：先把图片传到服务器，再作为排队指令发出
+    // AI 工作中：先把图片传到服务器，再作为排队指令发出
     try {
       if (job.images.length && !job.refs) job.refs = await api.uploadImages(job.threadId, job.images);
       await api.queue(job.threadId, job.text, job.refs ?? []);
@@ -192,7 +214,7 @@ export function mountComposer(root, ctx) {
     const t = activeThread();
     const text = ta.value.trim();
     const images = attachments.list();
-    if (!t || uploading || (!text && !images.length)) return;
+    if (!t || !canSend(mode()) || uploading || (!text && !images.length)) return;
 
     const threadId = t.id;
     const refs = await uploadAttachments(threadId, images);
@@ -207,7 +229,7 @@ export function mountComposer(root, ctx) {
   async function deliverStaged(item) {
     const t = activeThread();
     const m = mode();
-    if (!t || m === 'none') return;
+    if (!t || !canSend(m)) return;
     const threadId = t.id;
 
     queueingIds.add(item.id);
@@ -332,7 +354,7 @@ export function mountComposer(root, ctx) {
     e.preventDefault();
     dragDepth = 0;
     dropOverlay.classList.remove('show');
-    if (mode() !== 'none') attachments.addFiles(e.dataTransfer.files);
+    if (canSend(mode())) attachments.addFiles(e.dataTransfer.files);
   });
 
   let prevMode = mode();

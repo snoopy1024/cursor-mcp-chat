@@ -8,6 +8,7 @@ import { ThreadStore } from '../server/hub/thread-store.js';
 import { PendingInstructionStore } from '../utils/pending-instruction-store.js';
 import { readHookPayload, writeHookOutput } from './hook-io.js';
 import { resolveConversationThread } from './route-map.js';
+import { markStopped } from './thread-activity.js';
 import { DEFAULT_MAX_RESUMES, DEFAULT_REPLY_GRACE_MS, decideResume } from './resume-decision.js';
 /** 熔断线要和 web-server 保持一致：同一个环境变量，同一个默认值（1 小时） */
 function fuseMs() {
@@ -53,7 +54,16 @@ async function main() {
     const payload = await readHookPayload();
     try {
         const out = resumeFor(payload);
-        debugLog(payload, out ? 'RESUME' : 'noop');
+        // 没把 AI 叫回去 = 这个对话在 Cursor 里确实停了，让网页知道（失败不影响放行）
+        if (!out) {
+            try {
+                markStopped(payload);
+            }
+            catch (error) {
+                debugLog(payload, `MARK_ERROR ${error.message}`);
+            }
+        }
+        debugLog(payload, out ? 'RESUME' : 'STOPPED');
         writeHookOutput(out ? { followup_message: out.followup_message } : {});
     }
     catch (error) {

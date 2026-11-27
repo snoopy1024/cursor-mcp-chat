@@ -5,6 +5,7 @@
 //  - 某个对话的新汇报走到网页端时，响一次提示音（不重复提醒）
 //  - 页面不在前台时，标签页标题 + 图标闪烁；回到这个标签页、没有待回复、或与服务器断线时停止
 import { store } from '../core/state.js';
+import { presence } from '../core/thread-state.js';
 
 const BASE_TITLE = 'FeedBack';
 const FLASH_MS = 1000;
@@ -42,7 +43,8 @@ function beep(freqs = [880, 1175], dur = 0.16) {
 }
 
 function waitingCount() {
-  return store.get('threads').filter((t) => t.status === 'waiting').length;
+  // AI 已经不在等的（被中止 / 对话被关）不算“待回复”
+  return store.get('threads').filter((t) => presence(t) === 'result').length;
 }
 
 /** 页面此刻是否正被用户看着 */

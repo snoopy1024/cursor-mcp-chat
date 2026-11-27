@@ -13,6 +13,7 @@ import path from 'path';
 import { randomUUID } from 'crypto';
 import { logger } from '../../utils/logger.js';
 import { getDataDir } from '../../utils/data-dir.js';
+import { Liveness } from './liveness.js';
 const ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
 const FILE_RE = /^[A-Za-z0-9_-]+\.[a-z0-9]{2,5}$/;
 const MAX_MESSAGES_PER_LOAD = 500;
@@ -244,6 +245,7 @@ export const ThreadStore = {
         writeIndex(next);
         fs.rmSync(messagesPath(id), { force: true });
         fs.rmSync(filesDir(id), { recursive: true, force: true });
+        Liveness.clear(id);
         return true;
     },
 };

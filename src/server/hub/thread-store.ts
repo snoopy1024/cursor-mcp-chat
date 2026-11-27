@@ -15,6 +15,7 @@ import { randomUUID } from 'crypto';
 import { ImageData } from '../../types/index.js';
 import { logger } from '../../utils/logger.js';
 import { getDataDir } from '../../utils/data-dir.js';
+import { Liveness } from './liveness.js';
 
 export type ThreadStatus = 'waiting' | 'working' | 'ended';
 export type MessageRole = 'ai' | 'user' | 'system';
@@ -314,6 +315,7 @@ export const ThreadStore = {
     writeIndex(next);
     fs.rmSync(messagesPath(id), { force: true });
     fs.rmSync(filesDir(id), { recursive: true, force: true });
+    Liveness.clear(id);
     return true;
   },
 };

@@ -27,6 +27,7 @@
   font-variant-numeric: tabular-nums;
 }
 .chip i { width: 7px; height: 7px; border-radius: 50%; background: var(--text-faint); }
+.chip.stopped { color: var(--text-faint); }
 .chip.waiting { color: var(--ok); }
 .chip.waiting i { background: var(--ok); animation: pulse 1.8s infinite; }
 @keyframes pulse {
