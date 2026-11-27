@@ -51,8 +51,6 @@ export declare class HubService {
      * 头一次见到的线程只记录，不推（页面加载时已经拿到了）。
      */
     syncExternal(): void;
-    /** 用户在这个对话里有操作，熔断时刻往后推了：只推时刻，不刷整条线程信息 */
-    pushDeadline(threadId: string): void;
     /** 用户在聊天页里改标题。返回新的线程信息；标题为空/对话不存在返回 undefined */
     renameThread(threadId: string, rawTitle: string): ThreadMeta | undefined;
     private pushMessage;

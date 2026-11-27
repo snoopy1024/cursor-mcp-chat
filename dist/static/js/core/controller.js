@@ -77,11 +77,6 @@ export function createController() {
       bus.emit('reply:error', '连接中断，请等待重连后重试');
     },
     onThread: upsertThread,
-    // 用户在某个对话上有操作，它的「无人响应就结束」时刻往后推了
-    onDeadline({ id, deadlineAt }) {
-      const meta = store.get('threads').find((t) => t.id === id);
-      if (meta && meta.status === 'waiting') upsertThread({ ...meta, deadlineAt });
-    },
     onMessage({ threadId, message }) {
       const loaded = store.get('messages')[threadId];
       if (loaded && !loaded.some((m) => m.id === message.id)) {
@@ -163,10 +158,6 @@ export function createController() {
     setSound(on) {
       persistSound(on);
       store.set({ soundOn: on });
-    },
-    reportActivity() {
-      // 用户的操作算给他正在看的那个对话
-      socket.reportActivity(store.get('activeId'));
     },
     /** 通过 websocket 发出回复；返回 false 表示没发出去（连接已断） */
     sendReply({ threadId, sessionId, text, images, end }) {

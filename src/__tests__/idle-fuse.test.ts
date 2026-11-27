@@ -89,7 +89,7 @@ describe('无人操作熔断（从汇报弹出页面起计时）', () => {
     expect(internals().nextTimerMs(300 * 1000)).toBe(300 * 1000);
   });
 
-  test('页面上报 user_activity（真实 Socket.IO 协议）会重置熔断起点', async () => {
+  test('页面上报 user_activity（旧版页面还在发）不会重置熔断起点：倒计时只认新汇报', async () => {
     const WS = (globalThis as any).WebSocket;
     if (!WS) {
       console.warn('当前 Node 没有全局 WebSocket，跳过');
@@ -97,19 +97,28 @@ describe('无人操作熔断（从汇报弹出页面起计时）', () => {
     }
     const snapshot = await webServer.createFeedbackSession('汇报', 300);
     const port = new URL(snapshot.feedback_url as string).port;
+    const threadId = internals().sessionStorage.getSession(snapshot.session_id).threadId as string;
     internals().lastHumanActivityAt = Date.now() - HOUR_AND_MORE;
+    internals().threadActivityAt.set(threadId, 1); // 对话的起点放到很久以前
 
     const ws = new WS(`ws://127.0.0.1:${port}/socket.io/?EIO=4&transport=websocket`);
+    let sent = false;
     ws.onmessage = (event: { data: string }) => {
       const data = String(event.data);
       if (data.startsWith('0')) ws.send('40'); // engine.io 握手后加入默认命名空间
-      else if (data.startsWith('40')) ws.send('42["user_activity"]'); // 命名空间连上后上报活动
-      else if (data === '2') ws.send('3'); // 回应心跳 ping
+      else if (data.startsWith('40')) {
+        // 命名空间连上后上报活动（带对话 ID 的、不带的各一条）
+        ws.send(`42["user_activity",{"threadId":"${threadId}"}]`);
+        ws.send('42["user_activity"]');
+        sent = true;
+      } else if (data === '2') ws.send('3'); // 回应心跳 ping
     };
 
-    const reset = await waitUntil(() => Date.now() - internals().lastHumanActivityAt < 5000, 3000, 50);
+    await waitUntil(() => sent, 3000, 50);
+    await new Promise((resolve) => setTimeout(resolve, 300)); // 给服务端一点时间处理（如果它错误地处理了的话）
     ws.close();
 
-    expect(reset).toBe(true);
+    expect(internals().threadActivityAt.get(threadId)).toBe(1);
+    expect(Date.now() - internals().lastHumanActivityAt).toBeGreaterThan(FUSE_MS);
   });
 });

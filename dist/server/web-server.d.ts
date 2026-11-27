@@ -29,6 +29,7 @@ export declare class WebServer {
     private static readonly FUSE_IDLE_MS;
     private lastHumanActivityAt;
     private threadActivityAt;
+    private activityWriter;
     private static readonly PAGE_RECONNECT_WINDOW_MS;
     private static readonly PAGE_RECONNECT_GRACE_MS;
     private startedAtMs;
@@ -73,7 +74,7 @@ export declare class WebServer {
      * 装载/重置某会话的服务端权威超时定时器
      */
     private armSessionTimer;
-    /** 这个对话最近一次有人响应的时刻（对话自己的操作，或不带对话信息的全局操作，取较新的） */
+    /** 这个对话倒计时的起点：它自己最近一次新汇报 / 回复的时刻；没有线程可计时的会话才退回全局起点 */
     private activityOf;
     /** 这个对话无人响应、会被熔断结束的时刻 */
     private deadlineOf;

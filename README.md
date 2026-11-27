@@ -199,7 +199,7 @@ Whenever you’re about to complete a user request, call the MCP instead of simp
 
 ### AI 代理使用手册（规则，必须遵守）
 
-异步三件套：`collect_feedback` 立即返回 `session_id` → `wait_feedback` 阻塞等待（默认一次最多 20 分钟，期间自动发 progress 心跳）→ `poll_feedback` 立即查询。有聊天页在线时会话到期会静默续期（最长 `MCP_SESSION_HARD_CAP_SECONDS`，默认 2 小时），之后变为 `timed_out` 并自动代答 `[待机]`；熔断从**汇报弹出页面那一刻**起计时：用户在网页上累计 1 小时（`MCP_FUSE_IDLE_SECONDS`）没有任何操作（回复、排队、点击、输入、滚动、鼠标移动都算操作，会重新计时）才通知 AI 结束任务，Cursor 之前执行了多久都不影响。
+异步三件套：`collect_feedback` 立即返回 `session_id` → `wait_feedback` 阻塞等待（默认一次最多 20 分钟，期间自动发 progress 心跳）→ `poll_feedback` 立即查询。有聊天页在线时会话到期会静默续期（最长 `MCP_SESSION_HARD_CAP_SECONDS`，默认 2 小时），之后变为 `timed_out` 并自动代答 `[待机]`；熔断倒计时**只有一个起点、一个终点**：Cursor 执行完、汇报弹出网页的那一刻开始计时；用户成功把回复发给 Cursor 后倒计时取消，下一次汇报再重新开始。页面上的点击 / 按键 / 鼠标移动 / 滚动都不影响它，MCP 重启也不会重置（起点落盘）。用户 1 小时（`MCP_FUSE_IDLE_SECONDS`）没回复才通知 AI 结束任务，Cursor 之前执行了多久都不影响。倒计时合并在输入框的 placeholder 里：“继续回复 AI，57:40 后会自动结束对话”。
 
 1. **提问、确认、汇报都走 `collect_feedback`**，不能只在聊天里问完就结束。
 2. **结束前循环**：汇报 → 等回复 → 用户有内容就处理后再汇报 → 只有用户反馈为空（或明确说结束）才结束。

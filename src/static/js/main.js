@@ -6,7 +6,6 @@ import { mountMessageList } from './widgets/message-list.js';
 import { mountComposer } from './widgets/composer.js';
 import { mountLightbox } from './widgets/lightbox.js';
 import { initNotify } from './widgets/notify.js';
-import { initActivityPing } from './widgets/activity.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -18,7 +17,6 @@ mountChatHeader($('chat-header'));
 mountMessageList($('message-list'));
 mountComposer($('composer'), ctx);
 initNotify();
-initActivityPing(() => ctx.reportActivity());
 
 // 移动端侧栏开合
 store.on('sidebarOpen', (open) => $('app').classList.toggle('sidebar-open', open));

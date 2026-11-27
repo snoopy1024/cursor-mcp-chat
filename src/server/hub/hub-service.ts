@@ -90,14 +90,6 @@ export class HubService {
     }
   }
 
-  /** 用户在这个对话里有操作，熔断时刻往后推了：只推时刻，不刷整条线程信息 */
-  pushDeadline(threadId: string): void {
-    const meta = ThreadStore.get(threadId);
-    if (!meta || meta.status !== 'waiting') return;
-    const deadlineAt = this.clock.deadlineOf(threadId);
-    if (deadlineAt !== undefined) this.emit('hub:deadline', { id: threadId, deadlineAt });
-  }
-
   /** 用户在聊天页里改标题。返回新的线程信息；标题为空/对话不存在返回 undefined */
   renameThread(threadId: string, rawTitle: string): ThreadMeta | undefined {
     const title = (rawTitle || '').replace(/\s+/g, ' ').trim().slice(0, MAX_TITLE_LENGTH);

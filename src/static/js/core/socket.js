@@ -11,7 +11,6 @@ export function connectSocket(handlers) {
   socket.on('connect', () => handlers.onConnect?.());
   socket.on('disconnect', () => handlers.onDisconnect?.());
   socket.on('hub:thread', (p) => handlers.onThread?.(p));
-  socket.on('hub:deadline', (p) => handlers.onDeadline?.(p));
   socket.on('hub:message', (p) => handlers.onMessage?.(p));
   socket.on('hub:message_update', (p) => handlers.onMessageUpdate?.(p));
   socket.on('hub:thread_removed', (p) => handlers.onThreadRemoved?.(p));
@@ -25,11 +24,6 @@ export function connectSocket(handlers) {
       if (!socket.connected) return false;
       socket.emit('submit_feedback', payload);
       return true;
-    },
-    // 只在连着时上报：断线期间 emit 会被缓冲，重连后会一次性冲出一串过期的活动。
-    // threadId 是用户正在看的对话：这次操作只算给它（延后它的「无人响应就结束」时刻）。
-    reportActivity: (threadId) => {
-      if (socket.connected) socket.emit('user_activity', threadId ? { threadId } : undefined);
     },
   };
 }

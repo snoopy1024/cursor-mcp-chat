@@ -28,6 +28,7 @@ import { CursorRunWatcher } from './hub/cursor-run-watcher.js';
 import { lookupRunState } from '../utils/cursor-run-state.js';
 import { ThreadStore } from './hub/thread-store.js';
 import { HEARTBEAT_MS, Liveness } from './hub/liveness.js';
+import { ActivityWriter, loadActivity } from './hub/activity-store.js';
 import { registerThreadRoutes } from './routes/threads.js';
 /**
  * Web服务器类
@@ -53,13 +54,16 @@ export class WebServer {
     // 有页面在线时，会话到期会静默续期；单个会话最长续期到这个上限，之后才自动待机。
     // 默认 2 小时：必须比熔断线（1 小时）长，否则页面开着也会在半小时就把 AI 叫醒，对话白白多出一次收尾的机会。
     static HARD_CAP_MS = Math.max(5, Math.floor(Number(process.env['MCP_SESSION_HARD_CAP_SECONDS'])) || 7200) * 1000;
-    // 熔断：每个对话各自计时。从这个对话的汇报弹出页面起，用户在网页上连续这么久没有对它做任何操作
-    // （回复/排队/正在看它时的点击/输入/滚动），才通知 AI 彻底结束（默认 1 小时）。新汇报弹出时重新计时。
+    // 熔断：每个对话各自计时，而且只有一个起点：Cursor 干完活、新汇报弹出网页的那一刻开始倒计时（默认 1 小时）；
+    // 用户回复并成功发给 Cursor 后倒计时取消（对话进入「AI 工作中」，不再倒计时）；下一次新汇报再重新开始。
+    // 页面上的点击 / 打字 / 移动鼠标都不算，续等（"."）也不算，否则倒计时会被反复拉回 60:00。
     static FUSE_IDLE_MS = Math.max(5, Math.floor(Number(process.env['MCP_FUSE_IDLE_SECONDS'])) || 3600) * 1000;
-    // 没带对话信息的活动（旧版页面、没有线程的会话）：对所有对话都算数
+    // 没有对话线程可以单独计时的会话（线程写入失败、没有标题的续等）退回用这个全局起点。
+    // 起点会落盘（见 hub/activity-store.ts）：MCP 进程重启不会把所有对话的倒计时一起拉回 60:00。
     lastHumanActivityAt = Date.now();
-    // 对话 ID -> 用户最近一次响应这个对话的时刻
+    // 对话 ID -> 这个对话倒计时的起点（最近一次新汇报 / 回复的时刻，同样落盘）
     threadActivityAt = new Map();
+    activityWriter;
     // 自动开页前等旧标签页重连：只在网页服务刚启动后的这段时间内生效，最多等这么久（毫秒）
     static PAGE_RECONNECT_WINDOW_MS = 60 * 1000;
     static PAGE_RECONNECT_GRACE_MS = 12000;
@@ -105,6 +109,14 @@ export class WebServer {
             pingTimeout: 60000,
             pingInterval: 25000
         });
+        // 接着上次的熔断起点算；第一次启动（没有记录）才从现在开始，并马上存下来，之后重启都沿用它
+        const savedActivity = loadActivity((id) => !!ThreadStore.get(id));
+        if (savedActivity.global !== undefined)
+            this.lastHumanActivityAt = savedActivity.global;
+        this.threadActivityAt = savedActivity.threads;
+        this.activityWriter = new ActivityWriter(() => ({ global: this.lastHumanActivityAt, threads: this.threadActivityAt }));
+        if (savedActivity.global === undefined)
+            this.activityWriter.schedule();
         this.hub = new HubService((event, payload) => this.io.emit(event, payload), this.processKey, {
             deadlineOf: (threadId) => this.deadlineOf(threadId),
             touch: (threadId) => this.markThreadActivity(threadId)
@@ -556,14 +568,8 @@ export class WebServer {
                     socket.emit('keep_alive_ack', { success: false, message: '会话不存在或已过期' });
                 }
             });
-            // 用户在页面上有任何操作（点击/输入/滚动/鼠标移动，前端已节流）：重置「无人操作」熔断计时。
-            // 带 threadId 的只算给用户正在看的那个对话；不带的（旧版页面）算给所有对话。
-            socket.on('user_activity', (data) => {
-                const threadId = typeof data?.threadId === 'string' ? data.threadId : undefined;
-                this.markHumanActivity(threadId);
-                if (threadId)
-                    this.hub.pushDeadline(threadId);
-            });
+            // 注意：页面上的点击 / 打字 / 鼠标移动不会重置熔断倒计时，所以这里没有 user_activity 事件；
+            // 旧版页面如果还在发，socket.io 没有监听器就直接丢掉。
             // 提交反馈
             socket.on('submit_feedback', async (data) => {
                 logger.socket('submit_feedback', socket.id, {
@@ -685,10 +691,10 @@ export class WebServer {
         const timer = setTimeout(() => this.handleSessionTimeout(sessionId), timeoutMs);
         this.sessionTimers.set(sessionId, timer);
     }
-    /** 这个对话最近一次有人响应的时刻（对话自己的操作，或不带对话信息的全局操作，取较新的） */
+    /** 这个对话倒计时的起点：它自己最近一次新汇报 / 回复的时刻；没有线程可计时的会话才退回全局起点 */
     activityOf(threadId) {
         const own = threadId ? this.threadActivityAt.get(threadId) : undefined;
-        return Math.max(own ?? 0, this.lastHumanActivityAt);
+        return own ?? this.lastHumanActivityAt;
     }
     /** 这个对话无人响应、会被熔断结束的时刻 */
     deadlineOf(threadId) {
@@ -696,6 +702,7 @@ export class WebServer {
     }
     markThreadActivity(threadId) {
         this.threadActivityAt.set(threadId, Date.now());
+        this.activityWriter.schedule();
     }
     /** 定时器间隔不超过「距熔断线还剩多久」，保证熔断准点触发，而不是等下一个续期周期 */
     nextTimerMs(timeoutMs, threadId) {
@@ -783,8 +790,10 @@ export class WebServer {
     markHumanActivity(threadId) {
         if (threadId)
             this.markThreadActivity(threadId);
-        else
+        else {
             this.lastHumanActivityAt = Date.now();
+            this.activityWriter.schedule();
+        }
         this.consecutiveTimeouts = 0;
     }
     /** AI 通过 check_pending_instructions 取走指令后调用：把聊天页里的排队气泡标记为已送达 */
@@ -1260,6 +1269,7 @@ export class WebServer {
             this.consumedWatcher.stop();
             this.threadSyncWatcher.stop();
             this.cursorRunWatcher.stop();
+            this.activityWriter.flush(); // 熔断起点马上落盘，重启后接着算
             this.sessionStorage.clear();
             this.sessionStorage.stopCleanupTimer();
             // 5. 等待所有异步操作完成
@@ -1288,6 +1298,7 @@ export class WebServer {
             this.consumedWatcher.stop();
             this.threadSyncWatcher.stop();
             this.cursorRunWatcher.stop();
+            this.activityWriter.flush(); // 熔断起点马上落盘，重启后接着算
             for (const t of this.sessionTimers.values())
                 clearTimeout(t);
             this.sessionTimers.clear();

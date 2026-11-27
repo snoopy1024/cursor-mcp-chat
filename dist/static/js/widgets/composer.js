@@ -1,5 +1,6 @@
 // 输入框：Enter 发送 / Shift+Enter 换行、粘贴拖拽图片、草稿、快捷语；
-// AI 在等你 -> 直接回复；
+// 排版像 ChatGPT：文字在上，下面一行工具栏（左 +，右 发送）；
+// AI 在等你 -> 直接回复（placeholder 写“继续回复 AI，57:40 后会自动结束对话”，倒计时随时间走）；
 // AI 工作中 -> Enter 先放进上方的“待发送区”，点卡片的 ↑（或 ⌘/Ctrl+Enter）才发出，
 //              发出的指令 AI 调用下一个工具时就会收到
 // Cursor 那边已经没人在收（对话结束 / 被中止 / 被关闭）-> 发送按钮置灰，提示回 Cursor 发消息；
@@ -12,7 +13,7 @@ import { outbox } from '../core/outbox.js';
 import { staged } from '../core/staged.js';
 import { urlToImageData } from '../core/image-data.js';
 import { MAX_IMAGES } from '../core/limits.js';
-import { OFFLINE_NOTE, offlineReason } from '../core/thread-state.js';
+import { OFFLINE_NOTE, composerMode, composerPlaceholder, offlineReason } from '../core/thread-state.js';
 import { icon } from '../core/icons.js';
 import { h } from '../core/utils.js';
 import { createAttachments } from './image-attachments.js';
@@ -35,7 +36,8 @@ export function mountComposer(root, ctx) {
   const hint = h('div', { class: 'cp-hint' });
   const offlineNote = h('div', { class: 'cp-offline hidden', role: 'status' });
   const sendBtn = h('button', { class: 'cp-send', type: 'button' }, icon('arrowUp', 18));
-  const boxEl = h('div', { class: 'cp-box' }, previews, h('div', { class: 'cp-line' }, attachBtn, ta, sendBtn));
+  // 文字在上，下面一行工具栏：左边 +，右边发送（像 ChatGPT）
+  const boxEl = h('div', { class: 'cp-box' }, previews, ta, h('div', { class: 'cp-bar' }, attachBtn, sendBtn));
 
   const chipContinue = h('button', { class: 'cp-chip', type: 'button', text: '继续' });
   const chipEnd = h('button', { class: 'cp-chip', type: 'button', text: '结束对话' });
@@ -61,9 +63,17 @@ export function mountComposer(root, ctx) {
   });
 
   // none 没选对话 / offline Cursor 那边没人在收 / reply AI 在等你 / queue AI 在工作，先排队
-  const modeOf = (t) =>
-    !t ? 'none' : offlineReason(t) ? 'offline' : t.status === 'waiting' && t.waitingSessionId ? 'reply' : 'queue';
+  const modeOf = composerMode;
   const mode = () => modeOf(activeThread());
+
+  // placeholder 里带倒计时（“继续回复 AI，57:40 后会自动结束对话”），等你回复时每秒刷新一次
+  function syncPlaceholder() {
+    const text = composerPlaceholder(activeThread());
+    if (ta.placeholder !== text) ta.placeholder = text;
+  }
+  setInterval(() => {
+    if (mode() === 'reply') syncPlaceholder();
+  }, 1000);
 
   function sync() {
     const m = mode();
@@ -93,14 +103,7 @@ export function mountComposer(root, ctx) {
     sendBtn.title = sendLabel;
     sendBtn.setAttribute('aria-label', sendLabel);
     sendBtn.classList.toggle('is-loading', open && (uploading || busy));
-    ta.placeholder =
-      m === 'reply'
-        ? '回复 AI…'
-        : m === 'queue'
-          ? 'AI 正在工作，可先写下要补充的内容…'
-          : m === 'offline'
-            ? '请回 Cursor 发消息'
-            : '请先在左侧选择一个对话';
+    syncPlaceholder();
     const count = attachments.count();
     const imgHint = count ? `图片 ${count}/${MAX_IMAGES}` : `可粘贴/拖拽图片（最多 ${MAX_IMAGES} 张）`;
     hint.textContent =

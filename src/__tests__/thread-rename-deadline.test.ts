@@ -91,20 +91,19 @@ describe('熔断时刻（每个对话各自 1 小时）', () => {
     expect(touched).toEqual([t.id]); // 续等没有再次重置
   });
 
-  test('用户操作后只推 hub:deadline；对话没在等你时不推', () => {
-    let deadline = 1000;
-    const clock: ThreadClock = { deadlineOf: () => deadline, touch: () => undefined };
-    const { hub, events } = makeHub(clock);
+  test('用户回复发出后倒计时取消（对话进入工作中，不再带 deadlineAt），下一次新汇报重新开始', () => {
+    const touched: string[] = [];
+    const clock: ThreadClock = { deadlineOf: () => 5000, touch: (id) => touched.push(id) };
+    const { hub } = makeHub(clock);
     const t = hub.attachSession({ sessionId: 'd4', workSummary: '汇报', title: '计时对话 C', standby: false });
+    expect(hub.list().find((x) => x.id === t.id)?.deadlineAt).toBe(5000);
 
-    deadline = 2000;
-    hub.pushDeadline(t.id);
-    expect(events.filter((e) => e.event === 'hub:deadline').pop()?.payload).toEqual({ id: t.id, deadlineAt: 2000 });
+    hub.recordUserReply({ threadId: t.id, sessionId: 'd4', text: '好的' });
+    expect(hub.list().find((x) => x.id === t.id)?.deadlineAt).toBeUndefined();
 
-    hub.markWorking(t.id);
-    const before = events.length;
-    hub.pushDeadline(t.id);
-    expect(events.length).toBe(before);
+    hub.attachSession({ sessionId: 'd5', workSummary: '下一次汇报', title: '计时对话 C', standby: false });
+    expect(touched).toEqual([t.id, t.id]); // 新汇报再次开始计时
+    expect(hub.list().find((x) => x.id === t.id)?.deadlineAt).toBe(5000);
   });
 });
 

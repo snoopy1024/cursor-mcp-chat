@@ -9,7 +9,7 @@
 .cp-chip:hover { background: var(--hover); color: var(--text); }
 .cp-chip:disabled { opacity: 0.4; cursor: not-allowed; }
 
-/* ChatGPT 风格：一个大圆角输入框，左边 +（加图片），右边圆形发送按钮 */
+/* ChatGPT 风格：一个大圆角输入框，文字在上；下面一行工具栏：左边 +（加图片），右边圆形发送按钮，中间是状态小字 */
 .cp-box {
   background: var(--composer-bg);
   border: 1px solid var(--border);
@@ -50,13 +50,14 @@
 }
 .cp-prev button:hover { color: var(--danger); }
 
-.cp-line { display: flex; align-items: flex-end; gap: 6px; }
-
 .cp-ta {
-  flex: 1; min-width: 0; display: block; resize: none; border: none; outline: none; background: transparent;
-  color: var(--text); font: inherit; font-size: 16px; line-height: 24px; max-height: 220px; min-height: 36px; padding: 6px 4px;
+  display: block; width: 100%; min-width: 0; resize: none; border: none; outline: none; background: transparent;
+  color: var(--text); font: inherit; font-size: 16px; line-height: 24px; max-height: 220px; min-height: 36px; padding: 6px 10px 4px;
 }
 .cp-ta::placeholder { color: var(--text-faint); }
+
+/* 文字下面的工具栏：左 +，右 发送 */
+.cp-bar { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 
 .cp-tool {
   flex: none; display: grid; place-items: center;

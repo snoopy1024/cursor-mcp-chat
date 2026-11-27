@@ -6,6 +6,8 @@
 // “AI 还在不在等你”服务端能知道（thread.alive）：AI 卡在 MCP 的 wait_feedback 里时会持续打心跳；
 // Cursor 里点了停止 / 关了对话，等待被取消、心跳停掉（stop 钩子还会直接告知），服务端就把 alive 置为 false。
 // “工作中”只能靠 stop 钩子判断结束；没装钩子时，超过 STALE_WORKING_MS 没动静就当它已经不在运行。
+import { fmtCountdown } from './utils.js';
+
 export const STALE_WORKING_MS = 30 * 60 * 1000;
 
 /**
@@ -19,6 +21,39 @@ export function offlineReason(thread) {
   if (thread.status === 'ended') return 'ended';
   if (thread.status === 'waiting' && thread.alive === false) return 'stopped';
   return null;
+}
+
+/**
+ * 输入框现在的模式：
+ *   none     没选对话
+ *   offline  Cursor 那边没人在收（对话结束 / 被中止 / 被关闭）
+ *   reply    AI 在等你，直接回复
+ *   queue    AI 在工作，先排队
+ */
+export function composerMode(thread) {
+  if (!thread) return 'none';
+  if (offlineReason(thread)) return 'offline';
+  return thread.status === 'waiting' && thread.waitingSessionId ? 'reply' : 'queue';
+}
+
+/**
+ * 输入框的 placeholder：等你回复和倒计时合并成一句，不再单独放状态小字。
+ *   继续回复 AI，57:40 后会自动结束对话   倒计时从这次汇报弹出页面开始，回复发出后取消、下次汇报重新开始
+ */
+export function composerPlaceholder(thread, now = Date.now()) {
+  switch (composerMode(thread)) {
+    case 'reply': {
+      if (!thread.deadlineAt) return '继续回复 AI…';
+      const left = thread.deadlineAt - now;
+      return left > 0 ? `继续回复 AI，${fmtCountdown(left)} 后会自动结束对话` : '继续回复 AI，即将自动结束对话';
+    }
+    case 'queue':
+      return 'AI 正在工作，可先写下要补充的内容…';
+    case 'offline':
+      return '请回 Cursor 发消息';
+    default:
+      return '请先在左侧选择一个对话';
+  }
 }
 
 export const OFFLINE_NOTE = {
