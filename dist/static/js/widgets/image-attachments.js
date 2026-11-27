@@ -1,9 +1,9 @@
 // 图片附件：粘贴 / 拖拽 / 选择文件，大图自动压缩，带缩略图预览
 import { h } from '../core/utils.js';
+import { MAX_IMAGES } from '../core/limits.js';
 import { openLightbox } from './lightbox.js';
 import { toast } from './toast.js';
 
-const MAX_IMAGES = 8;
 const SKIP_COMPRESS_BYTES = 300 * 1024;
 const MAX_DIM = 1600;
 const QUALITY = 0.85;

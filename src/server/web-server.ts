@@ -18,10 +18,13 @@ import { ImageToTextService } from '../utils/image-to-text-service.js';
 import { performanceMonitor } from '../utils/performance-monitor.js';
 import { SessionStorage, SessionData } from '../utils/session-storage.js';
 import { PendingInstructionStore, PendingInstruction } from '../utils/pending-instruction-store.js';
+import { MAX_IMAGES_PER_MESSAGE } from '../utils/limits.js';
+import { buildQueuedFeedbackText, loadImageData } from '../utils/pending-images.js';
 import { waitUntil } from '../utils/wait-until.js';
 import { VERSION } from '../index.js';
 import { HubService } from './hub/hub-service.js';
 import { ConsumedWatcher } from './hub/consumed-watcher.js';
+import { ThreadStore } from './hub/thread-store.js';
 import { registerThreadRoutes } from './routes/threads.js';
 
 /** MCP Streamable HTTP transport 处理函数类型（被 mcp-server.ts 注入） */
@@ -277,7 +280,12 @@ export class WebServer {
     });
 
     // 聊天页的对话线程接口
-    registerThreadRoutes(this.app, this.hub, () => this.markHumanActivity());
+    registerThreadRoutes(
+      this.app,
+      this.hub,
+      () => this.markHumanActivity(),
+      (images) => this.imageProcessor.processImages(images)
+    );
 
     // 版本信息API
     this.app.get('/api/version', (req, res) => {
@@ -618,9 +626,14 @@ export class WebServer {
   private async handleFeedbackSubmission(socket: any, feedbackData: FeedbackData): Promise<void> {
     const session = this.sessionStorage.getSession(feedbackData.sessionId);
 
-    // 聊天页兜底：会话已不存在/已结束时，文字回复自动转成排队指令，AI 下次检查时会取走，不会丢。
+    if ((feedbackData.images?.length ?? 0) > MAX_IMAGES_PER_MESSAGE) {
+      socket.emit('feedback_error', { error: `最多只能发送 ${MAX_IMAGES_PER_MESSAGE} 张图片` });
+      return;
+    }
+
+    // 聊天页兜底：会话已不存在/已结束时，回复（含图片）自动转成排队指令，AI 下次检查时会取走，不会丢。
     if ((!session || (session.status && session.status !== 'waiting')) && feedbackData.threadId) {
-      this.queueAsPending(socket, feedbackData);
+      await this.queueAsPending(socket, feedbackData);
       return;
     }
 
@@ -829,17 +842,23 @@ export class WebServer {
     }
   }
 
-  /** 会话已结束时收到聊天页的回复：存为排队指令 */
-  private queueAsPending(socket: any, feedbackData: FeedbackData): void {
+  /** 会话已结束时收到聊天页的回复：存为排队指令（图片先存进对话目录，随指令一起排队） */
+  private async queueAsPending(socket: any, feedbackData: FeedbackData): Promise<void> {
     const text = (feedbackData.text || '').trim();
-    if (!text || (feedbackData.images && feedbackData.images.length > 0)) {
-      socket.emit('feedback_error', { error: 'AI 当前没有在等待回复，图片无法排队，请只发送文字' });
+    const rawImages = feedbackData.images ?? [];
+    if (!text && !rawImages.length) {
+      socket.emit('feedback_error', { error: '内容不能为空' });
       return;
     }
+    const threadId = feedbackData.threadId!;
     try {
-      const inst = PendingInstructionStore.add(text, { threadId: feedbackData.threadId });
-      this.hub.recordQueued({ threadId: feedbackData.threadId!, text: inst.content, pendingId: inst.id });
-      this.hub.markWorking(feedbackData.threadId!); // 没有存活的等待会话，线程不应再显示“等你回复”
+      let images;
+      if (rawImages.length) {
+        const processed = await this.imageProcessor.processImages(rawImages);
+        images = ThreadStore.saveImages(threadId, `up-${this.generateSessionId()}`, processed);
+      }
+      this.hub.queueInstruction({ threadId, text, images });
+      this.hub.markWorking(threadId); // 没有存活的等待会话，线程不应再显示“等你回复”
       this.markHumanActivity();
       socket.emit('feedback_submitted', { success: true, queued: true, message: 'AI 没有在等待，已作为排队指令保存' });
     } catch (error) {
@@ -851,10 +870,8 @@ export class WebServer {
   /** AI 新开会话（汇报或续等）时，如果用户已排队了指令，直接作为结果送达 */
   private completeSessionWithQueued(sessionId: string, session: SessionData, taken: PendingInstruction[]): void {
     const now = Date.now();
-    const text =
-      `用户提前排队了 ${taken.length} 条指令，请按顺序处理：\n` +
-      taken.map((t, i) => `[#${i + 1}] ${t.content}`).join('\n');
-    session.feedback = [{ text, images: [], timestamp: now, sessionId }];
+    // 排队时带的图片作为真正的图片结果送达（和用户直接回复时一样）
+    session.feedback = [{ text: buildQueuedFeedbackText(taken), images: loadImageData(taken), timestamp: now, sessionId }];
     session.status = 'completed';
     session.completedAt = now;
     session.resultExpiresAt = now + WebServer.RESULT_RETENTION_MS;

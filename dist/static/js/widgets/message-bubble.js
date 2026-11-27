@@ -15,8 +15,8 @@ function withdrawButton(m) {
     if (!threadId || !m.pendingId) return;
     btn.disabled = true;
     try {
-      const { text } = await api.withdraw(threadId, m.pendingId);
-      staged.add(threadId, text);
+      const { text, images } = await api.withdraw(threadId, m.pendingId);
+      staged.add(threadId, { text, images });
       toast('已撤回，放回了待发送区', 'ok');
     } catch (e) {
       btn.disabled = false;

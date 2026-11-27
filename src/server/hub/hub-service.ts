@@ -11,8 +11,8 @@
 
 import { randomUUID } from 'crypto';
 import { ImageData } from '../../types/index.js';
-import { PendingInstruction } from '../../utils/pending-instruction-store.js';
-import { ThreadStore, ThreadMeta, ThreadMessage, publicMessage, deriveTitle } from './thread-store.js';
+import { PendingInstruction, PendingInstructionStore } from '../../utils/pending-instruction-store.js';
+import { ThreadStore, ThreadMeta, ThreadMessage, StoredImage, publicMessage, deriveTitle } from './thread-store.js';
 
 type Emit = (event: string, payload: unknown) => void;
 
@@ -107,14 +107,34 @@ export class HubService {
     this.pushThread(meta);
   }
 
+  /**
+   * 用户发出一条排队指令：写进队列（AI 之后取走）+ 在聊天里记一个气泡。
+   * images 是已经存在这个对话目录里的图片（先上传、再引用）。
+   */
+  queueInstruction(p: { threadId: string; text: string; images?: StoredImage[] | undefined }): PendingInstruction {
+    const images = (p.images ?? []).flatMap((s) => {
+      const abs = ThreadStore.filePath(p.threadId, s.file);
+      return abs ? [{ ...s, path: abs }] : [];
+    });
+    const inst = PendingInstructionStore.add(p.text, { threadId: p.threadId, images });
+    this.recordQueued({
+      threadId: p.threadId,
+      text: inst.content,
+      pendingId: inst.id,
+      images: images.map(({ path: _path, ...stored }) => stored),
+    });
+    return inst;
+  }
+
   /** AI 工作中（或会话已结束）时，用户排队了一条指令 */
-  recordQueued(p: { threadId: string; text: string; pendingId: string }): void {
+  recordQueued(p: { threadId: string; text: string; pendingId: string; images?: StoredImage[] | undefined }): void {
     const thread = ThreadStore.get(p.threadId);
     if (!thread) return;
     const msg = ThreadStore.append(p.threadId, {
       role: 'user',
       kind: 'queued',
       text: p.text,
+      images: p.images?.length ? p.images : undefined,
       pendingId: p.pendingId,
       delivered: false,
     });

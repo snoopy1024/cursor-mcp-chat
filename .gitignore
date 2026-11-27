@@ -128,3 +128,6 @@ typescript-sdk-main/
 *.tmp.md
 development-*.html
 *-temp.md
+
+# 对话数据（运行时生成，不入库、不发布）
+/data/

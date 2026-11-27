@@ -2,8 +2,8 @@
 // 任何异常都放行并输出 {}，绝不能因为钩子出错而影响 AI 的正常工作。
 
 import fs from 'fs';
-import os from 'os';
 import path from 'path';
+import { disableLegacyMigration, getDataDir } from '../utils/data-dir.js';
 import { injectQueued } from './inject-queued.js';
 import { HookPayload, readHookPayload, writeHookOutput } from './hook-io.js';
 
@@ -11,7 +11,7 @@ import { HookPayload, readHookPayload, writeHookOutput } from './hook-io.js';
 function debugLog(payload: HookPayload, note: string): void {
   if (process.env['MCP_HOOK_DEBUG'] !== '1') return;
   try {
-    const root = process.env['MCP_FEEDBACK_DATA_DIR'] || path.join(os.homedir(), '.mcp-feedback-collector');
+    const root = getDataDir();
     fs.mkdirSync(root, { recursive: true });
     const brief = JSON.stringify(payload).slice(0, 1200);
     fs.appendFileSync(path.join(root, 'hook-debug.log'), `${new Date().toISOString()} ${note} ${brief}\n`);
@@ -21,6 +21,7 @@ function debugLog(payload: HookPayload, note: string): void {
 }
 
 async function main(): Promise<void> {
+  disableLegacyMigration();
   const payload = await readHookPayload();
   try {
     const { output, taken } = injectQueued(payload);

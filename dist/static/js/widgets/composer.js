@@ -6,6 +6,8 @@ import { store, activeThread } from '../core/state.js';
 import { bus } from '../core/bus.js';
 import { api } from '../core/api.js';
 import { staged } from '../core/staged.js';
+import { urlToImageData } from '../core/image-data.js';
+import { MAX_IMAGES } from '../core/limits.js';
 import { h } from '../core/utils.js';
 import { createAttachments } from './image-attachments.js';
 import { mountStaging } from './staging.js';
@@ -33,6 +35,7 @@ export function mountComposer(root, ctx) {
   root.append(h('div', { class: 'cp' }, h('div', { class: 'cp-inner' }, chips, stagingRoot, boxEl)), fileInput, dropOverlay);
 
   let busy = false;
+  let uploading = false; // 正在把图片传到服务器（加入待发送区 / 直接排队发出时）
   let inflightStaged = null; // 正在以“回复”方式发出的待发送卡片：{ threadId, id }
   const queueingIds = new Set(); // 正在排队发出（等服务端返回）的待发送卡片
   const lastSent = {}; // threadId -> 上一条发送的文字，用 ↑ 召回
@@ -61,8 +64,8 @@ export function mountComposer(root, ctx) {
     chipContinue.classList.toggle('hidden', m !== 'reply');
     chipContinue.disabled = busy;
     chipEnd.disabled = busy;
-    sendBtn.disabled = busy || m === 'none' || !hasContent;
-    sendBtn.textContent = busy ? '发送中…' : m === 'queue' ? '加入待发送' : '发送';
+    sendBtn.disabled = busy || uploading || m === 'none' || !hasContent;
+    sendBtn.textContent = uploading ? '上传中…' : busy ? '发送中…' : m === 'queue' ? '加入待发送' : '发送';
     ta.placeholder =
       m === 'reply'
         ? '回复 AI…'
@@ -71,11 +74,13 @@ export function mountComposer(root, ctx) {
             ? '对话已结束：先写下来放进待发送区，等 AI 再次发起反馈时发出'
             : 'AI 正在工作：Enter 放进待发送区，点 ↑ 发出，AI 下一步就会收到'
           : '请先在左侧选择一个对话';
+    const count = attachments.count();
+    const imgHint = count ? `图片 ${count}/${MAX_IMAGES}` : `可粘贴/拖拽图片（最多 ${MAX_IMAGES} 张）`;
     hint.textContent =
       m === 'reply'
-        ? 'Enter 发送 · Shift+Enter 换行 · 可粘贴/拖拽图片'
+        ? `Enter 发送 · Shift+Enter 换行 · ${imgHint}`
         : m === 'queue'
-          ? 'Enter 加入待发送 · ⌘/Ctrl+Enter 直接发出 · 暂不支持图片'
+          ? `Enter 加入待发送 · ⌘/Ctrl+Enter 直接发出 · ${imgHint}`
           : '';
     stagingUi.render();
   }
@@ -103,7 +108,7 @@ export function mountComposer(root, ctx) {
   async function send(opts = {}) {
     const t = activeThread();
     const m = mode();
-    if (!t || m === 'none' || busy) return;
+    if (!t || m === 'none' || busy || uploading) return;
 
     const text = (opts.text ?? ta.value).trim();
     const images = attachments.list();
@@ -117,16 +122,32 @@ export function mountComposer(root, ctx) {
       return; // 等服务端确认后在 reply:ack 里清空
     }
 
-    if (images.length) {
-      toast('AI 工作中，排队指令暂不支持图片', 'error');
-      return;
-    }
+    // 排队直接发出：快捷语（继续/结束）不带输入框里的图片；有图片先上传
+    const own = opts.text === undefined;
+    const refs = own ? await uploadAttachments(t.id, images) : [];
+    if (refs === null) return;
     try {
-      await api.queue(t.id, text);
+      await api.queue(t.id, text, refs);
       lastSent[t.id] = text;
-      if (opts.text === undefined) clearInput();
+      if (own) clearInput();
     } catch (e) {
       toast(e.message, 'error');
+    }
+  }
+
+  // 把输入框里的图片传到服务器，返回文件引用；失败返回 null。没有图片直接返回 []
+  async function uploadAttachments(threadId, images) {
+    if (!images.length) return [];
+    uploading = true;
+    sync();
+    try {
+      return await api.uploadImages(threadId, images);
+    } catch (e) {
+      toast(e.message, 'error');
+      return null;
+    } finally {
+      uploading = false;
+      sync();
     }
   }
 
@@ -138,17 +159,20 @@ export function mountComposer(root, ctx) {
     sync();
   }
 
-  // 把输入框里的内容放进待发送区（还没发出去，可以继续改）
-  function stage() {
+  // 把输入框里的内容（文字 + 图片）放进待发送区（还没发出去，可以继续改）
+  async function stage() {
     const t = activeThread();
     const text = ta.value.trim();
-    if (!t || !text) return;
-    if (attachments.count()) {
-      toast('AI 工作中，排队指令暂不支持图片', 'error');
-      return;
-    }
-    staged.add(t.id, text);
-    clearInput();
+    const images = attachments.list();
+    if (!t || uploading || (!text && !images.length)) return;
+
+    const threadId = t.id;
+    const refs = await uploadAttachments(threadId, images);
+    if (refs === null) return;
+    staged.add(threadId, { text, images: refs });
+
+    if (store.get('activeId') === threadId) clearInput();
+    else localStorage.removeItem(DRAFT_PREFIX + threadId); // 上传期间切走了：别动现在这个对话的输入框
   }
 
   // 点待发送卡片的 ↑：真正发出去
@@ -158,25 +182,25 @@ export function mountComposer(root, ctx) {
     if (!t || m === 'none') return;
     const threadId = t.id;
 
-    if (m === 'reply') {
-      if (busy) return toast('上一条还在发送，请稍等', 'error');
-      busy = true;
-      inflightStaged = { threadId, id: item.id };
-      lastSent[threadId] = item.text;
-      sync();
-      // 服务端确认后在 reply:ack 里把这张卡片移出待发送区；输入框里的草稿不动
-      ctx.sendReply({ threadId, sessionId: t.waitingSessionId, text: item.text, images: [], end: false });
-      return;
-    }
-
     queueingIds.add(item.id);
     sync();
     try {
-      await api.queue(threadId, item.text);
+      if (m === 'reply') {
+        if (busy) return toast('上一条还在发送，请稍等', 'error');
+        // 回复走 websocket，要带图片本体：把卡片里的图片从服务器读回来
+        const images = await Promise.all(item.images.map(urlToImageData));
+        busy = true;
+        inflightStaged = { threadId, id: item.id };
+        lastSent[threadId] = item.text;
+        // 服务端确认后在 reply:ack 里把这张卡片移出待发送区；输入框里的草稿不动
+        ctx.sendReply({ threadId, sessionId: t.waitingSessionId, text: item.text, images, end: false });
+        return;
+      }
+      await api.queue(threadId, item.text, item.images);
       lastSent[threadId] = item.text;
       staged.remove(threadId, item.id);
     } catch (e) {
-      toast(e.message, 'error');
+      toast(e.message || '发送失败', 'error');
     } finally {
       queueingIds.delete(item.id);
       sync();
@@ -264,8 +288,7 @@ export function mountComposer(root, ctx) {
     e.preventDefault();
     dragDepth = 0;
     dropOverlay.classList.remove('show');
-    if (mode() === 'reply') attachments.addFiles(e.dataTransfer.files);
-    else toast('AI 在等你回复时才能添加图片', 'error');
+    if (mode() !== 'none') attachments.addFiles(e.dataTransfer.files);
   });
 
   let prevMode = mode();

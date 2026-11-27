@@ -1,8 +1,10 @@
 // 待发送区：输入框上方的一排卡片。
-// 写好但还没发出去的指令放在这里：点文字可以改，✕ 删掉，最右边的 ↑ 才真正发出。
+// 写好但还没发出去的指令（文字 + 图片）放在这里：点文字可以改，缩略图点开看大图、点 × 删掉，
+// ✕ 删整张卡片，最右边的 ↑ 才真正发出。
 import { store, activeThread } from '../core/state.js';
 import { staged } from '../core/staged.js';
 import { h } from '../core/utils.js';
+import { openLightbox } from './lightbox.js';
 
 const SEND_TITLE = {
   reply: '作为回复发给 AI',
@@ -19,6 +21,7 @@ const SEND_TITLE = {
  */
 export function mountStaging(root, { onSend, getMode, isBusy }) {
   let editingId = null;
+  let editingDraft = null; // 编辑中删图会重绘卡片，先把打到一半的字记下来
 
   // force=false 是“被动刷新”（比如对话状态更新）：正在编辑时不打断，免得丢掉打到一半的字
   function render(force = false) {
@@ -39,6 +42,7 @@ export function mountStaging(root, { onSend, getMode, isBusy }) {
 
   const startEdit = (id) => {
     editingId = id;
+    editingDraft = null;
     render(true);
   };
 
@@ -46,9 +50,35 @@ export function mountStaging(root, { onSend, getMode, isBusy }) {
     return h('button', { class: `stg-ic ${extra}`.trim(), type: 'button', title, text, onClick });
   }
 
+  // 缩略图一排：点图看大图，点右上角 × 只删这一张
+  function thumbs(threadId, item, beforeRemove) {
+    if (!item.images.length) return null;
+    return h(
+      'div',
+      { class: 'stg-imgs' },
+      item.images.map((img) =>
+        h(
+          'div',
+          { class: 'stg-thumb' },
+          h('img', { src: img.url, alt: img.name, title: '点击查看大图', onClick: () => openLightbox(img.url) }),
+          h('button', {
+            class: 'stg-thumb-x',
+            type: 'button',
+            title: '移除这张图片',
+            text: '×',
+            onClick: (e) => {
+              e.stopPropagation();
+              beforeRemove?.();
+              staged.removeImage(threadId, item.id, img.file);
+            },
+          }),
+        ),
+      ),
+    );
+  }
+
   function card(threadId, item, mode) {
     const busy = isBusy(item.id);
-    const text = h('div', { class: 'stg-text', title: '点击修改', text: item.text, onClick: () => startEdit(item.id) });
     const send = h('button', {
       class: 'stg-send',
       type: 'button',
@@ -57,23 +87,26 @@ export function mountStaging(root, { onSend, getMode, isBusy }) {
       disabled: busy || mode === 'none',
       onClick: () => onSend(item),
     });
+    const text = item.text
+      ? h('div', { class: 'stg-text', title: '点击修改', text: item.text, onClick: () => startEdit(item.id) })
+      : null;
     return h(
       'div',
       { class: `stg-card${busy ? ' is-busy' : ''}` },
-      text,
+      h('div', { class: 'stg-main' }, thumbs(threadId, item), text),
       h(
         'div',
         { class: 'stg-actions' },
-        iconBtn('✎', '修改', () => startEdit(item.id)),
-        iconBtn('✕', '删除', () => staged.remove(threadId, item.id), 'danger'),
+        iconBtn('✎', '修改文字', () => startEdit(item.id)),
+        iconBtn('✕', '删除这张卡片', () => staged.remove(threadId, item.id), 'danger'),
         send,
       ),
     );
   }
 
   function editor(threadId, item) {
-    const ta = h('textarea', { class: 'stg-edit', rows: '1', spellcheck: 'false' });
-    ta.value = item.text;
+    const ta = h('textarea', { class: 'stg-edit', rows: '1', spellcheck: 'false', placeholder: '写点文字（可以留空，只发图片）' });
+    ta.value = editingDraft ?? item.text;
 
     const autosize = () => {
       ta.style.height = 'auto';
@@ -81,7 +114,8 @@ export function mountStaging(root, { onSend, getMode, isBusy }) {
     };
     const finish = (save) => {
       editingId = null;
-      if (save) staged.update(threadId, item.id, ta.value); // 清空文字等于删除
+      editingDraft = null;
+      if (save) staged.update(threadId, item.id, { text: ta.value }); // 文字和图片都没了就等于删除
       render(true);
     };
 
@@ -105,7 +139,7 @@ export function mountStaging(root, { onSend, getMode, isBusy }) {
     return h(
       'div',
       { class: 'stg-card is-editing' },
-      ta,
+      h('div', { class: 'stg-main' }, thumbs(threadId, item, () => (editingDraft = ta.value)), ta),
       h('div', { class: 'stg-actions' }, iconBtn('✓', '保存（Enter）', () => finish(true)), iconBtn('↩', '取消（Esc）', () => finish(false))),
     );
   }
@@ -113,9 +147,13 @@ export function mountStaging(root, { onSend, getMode, isBusy }) {
   staged.onChange(() => render(true));
   store.on('activeId', () => {
     editingId = null;
+    editingDraft = null;
     render(true);
   });
-  store.on('threads', () => render());
+  store.on('threads', (threads) => {
+    if (threads.length) staged.prune(threads.map((t) => t.id)); // 列表还没加载出来时（空）不能清
+    render();
+  });
 
   render(true);
   return { render: () => render() };

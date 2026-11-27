@@ -1,7 +1,7 @@
 /**
  * 对话线程存储
  *
- * 目录结构（默认 ~/.mcp-feedback-collector/threads）：
+ * 目录结构（数据目录见 utils/data-dir.ts，默认是包目录下的 data/threads）：
  *   index.json            线程元信息列表
  *   <threadId>.jsonl      消息流水，一行一条
  *   <threadId>.files/     用户上传的图片
@@ -10,9 +10,9 @@
  */
 import fs from 'fs';
 import path from 'path';
-import os from 'os';
 import { randomUUID } from 'crypto';
 import { logger } from '../../utils/logger.js';
+import { getDataDir } from '../../utils/data-dir.js';
 const ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
 const FILE_RE = /^[A-Za-z0-9_-]+\.[a-z0-9]{2,5}$/;
 const MAX_MESSAGES_PER_LOAD = 500;
@@ -23,9 +23,14 @@ const EXT_BY_MIME = {
     'image/gif': 'gif',
     'image/webp': 'webp',
 };
+const MIME_BY_EXT = {
+    jpg: 'image/jpeg',
+    png: 'image/png',
+    gif: 'image/gif',
+    webp: 'image/webp',
+};
 function baseDir() {
-    const root = process.env['MCP_FEEDBACK_DATA_DIR'] || path.join(os.homedir(), '.mcp-feedback-collector');
-    return path.join(root, 'threads');
+    return path.join(getDataDir(), 'threads');
 }
 function ensureDir(dir) {
     if (!fs.existsSync(dir))
@@ -200,6 +205,16 @@ export const ThreadStore = {
         });
         return out;
     },
+    /** 页面引用一张已上传的图片（只给了文件名）：确认它真的在这个对话目录里、确实是图片，补全元信息 */
+    describeFile(id, file, name) {
+        const fp = ThreadStore.filePath(id, file);
+        if (!fp)
+            return null;
+        const type = MIME_BY_EXT[path.extname(file).slice(1).toLowerCase()];
+        if (!type)
+            return null;
+        return { name: (name || file).slice(0, 100), type, size: fs.statSync(fp).size, file };
+    },
     /** 校验后返回图片文件的绝对路径（防目录穿越） */
     filePath(id, file) {
         if (!ID_RE.test(id) || !FILE_RE.test(file))
@@ -228,6 +243,7 @@ export function publicMessage(threadId, m) {
             name: img.name,
             type: img.type,
             size: img.size,
+            file: img.file, // 撤回后放回待发送区、重新发出时用它引用同一个文件
             url: `/api/threads/${threadId}/files/${img.file}`,
         })),
     };

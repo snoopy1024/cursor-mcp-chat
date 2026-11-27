@@ -9,17 +9,12 @@
  */
 import fs from 'fs';
 import path from 'path';
-import os from 'os';
 import { randomUUID } from 'crypto';
 import { logger } from './logger.js';
+import { getDataDir as resolveDataDir } from './data-dir.js';
 const HISTORY_TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_CONTENT_LEN = 4000;
-function getDataDir() {
-    const fromEnv = process.env['MCP_FEEDBACK_DATA_DIR'];
-    if (fromEnv)
-        return fromEnv;
-    return path.join(os.homedir(), '.mcp-feedback-collector');
-}
+const getDataDir = resolveDataDir;
 function getFilePath() {
     return path.join(getDataDir(), 'pending-instructions.json');
 }
@@ -134,7 +129,8 @@ export const PendingInstructionStore = {
      */
     add(content, opts) {
         const trimmed = (content || '').trim().slice(0, MAX_CONTENT_LEN);
-        if (!trimmed) {
+        const images = opts?.images?.length ? opts.images : undefined;
+        if (!trimmed && !images) {
             throw new Error('Instruction content is empty');
         }
         const inst = {
@@ -142,6 +138,7 @@ export const PendingInstructionStore = {
             content: trimmed,
             createdAt: Date.now(),
             threadId: opts?.threadId,
+            images,
         };
         withLock(() => {
             const store = readStore();

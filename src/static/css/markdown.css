@@ -49,7 +49,7 @@
 .md pre:not(.in-block) { background: var(--code-bg); padding: 12px 14px; border-radius: 10px; overflow-x: auto; }
 
 .table-wrap { overflow-x: auto; margin: 0.9em 0; }
-.md table { border-collapse: collapse; font-size: 14px; min-width: 60%; }
+.md table { border-collapse: collapse; font-size: 14px; width: max-content; min-width: 50%; max-width: 100%; }
 .md th, .md td { border: 1px solid var(--border); padding: 6px 12px; text-align: left; }
 .md th { background: var(--bg-elev); font-weight: 600; }
 

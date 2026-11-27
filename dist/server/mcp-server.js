@@ -11,6 +11,7 @@ import { MCPError } from '../types/index.js';
 import { logger } from '../utils/logger.js';
 import { WebServer } from './web-server.js';
 import { PendingInstructionStore } from '../utils/pending-instruction-store.js';
+import { buildPendingToolContent } from '../utils/pending-images.js';
 import { safeWaitSeconds, startProgressKeepalive } from '../utils/progress-keepalive.js';
 // 连接存活探测间隔（毫秒），用 ping 请求（双向）发现 transport 是否已断。
 // 注意：实测 ping 不能重置 Cursor 对单次工具调用的 120 秒空闲超时，
@@ -136,7 +137,7 @@ export class MCPServer {
                 'Pass the same short `title` (project or task name) on every call so reports are grouped into one conversation in the chat page. ' +
                 'If a wait result says [待机] (standby), call collect_feedback again with work_summary set to "." and the same title; do not rewrite the report.',
             inputSchema: {
-                title: z.string().optional().describe('对话标题（项目名或任务名）。同名标题的汇报会归入聊天页里的同一个对话，每次调用都传同一个'),
+                title: z.string().optional().describe('对话标题，就是聊天页左侧列表里这个对话的名字：项目名或本次任务的简短名称（20 字内）。同一个 Cursor 对话每次调用必须传完全相同的标题；同时开着多个 Cursor 对话时，每个对话用不同标题，页面会分成不同的对话并行显示'),
                 project: z.string().optional().describe('Alias for title'),
                 work_summary: z.string().optional().describe('AI工作汇报内容（支持 Markdown）。续等时只填 "."'),
                 summary: z.string().optional().describe('Alias for work_summary'),
@@ -226,17 +227,11 @@ export class MCPServer {
                         isError: false
                     };
                 }
-                const lines = [
-                    `PENDING_INSTRUCTIONS_FOUND count=${taken.length}`,
-                    'Process them in order. Each line below is one instruction:',
-                    ...taken.map((t, idx) => `[#${idx + 1}] ${t.content}`),
-                    '',
-                    'After completing them, call check_pending_instructions again to check for more.',
-                ];
                 logger.info(`check_pending_instructions: 取走 ${taken.length} 条`);
                 this.webServer.onInstructionsConsumed(taken);
                 return {
-                    content: [{ type: 'text', text: lines.join('\n') }],
+                    // 文字 + 排队时带的图片（真正的 image 内容块）
+                    content: buildPendingToolContent(taken),
                     isError: false
                 };
             }

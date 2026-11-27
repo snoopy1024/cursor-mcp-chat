@@ -1,7 +1,7 @@
 /**
  * 对话线程存储
  *
- * 目录结构（默认 ~/.mcp-feedback-collector/threads）：
+ * 目录结构（数据目录见 utils/data-dir.ts，默认是包目录下的 data/threads）：
  *   index.json            线程元信息列表
  *   <threadId>.jsonl      消息流水，一行一条
  *   <threadId>.files/     用户上传的图片
@@ -74,6 +74,8 @@ export declare const ThreadStore: {
     patchMessage(id: string, msgId: string, patch: Partial<ThreadMessage>): ThreadMessage | undefined;
     /** 把用户上传的图片（data URL）写成文件，返回可存进消息里的元信息 */
     saveImages(id: string, msgId: string, images: ImageData[]): StoredImage[];
+    /** 页面引用一张已上传的图片（只给了文件名）：确认它真的在这个对话目录里、确实是图片，补全元信息 */
+    describeFile(id: string, file: string, name?: string): StoredImage | null;
     /** 校验后返回图片文件的绝对路径（防目录穿越） */
     filePath(id: string, file: string): string | null;
     remove(id: string): boolean;

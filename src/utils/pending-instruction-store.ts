@@ -10,15 +10,25 @@
 
 import fs from 'fs';
 import path from 'path';
-import os from 'os';
 import { randomUUID } from 'crypto';
 import { logger } from './logger.js';
+import { getDataDir as resolveDataDir } from './data-dir.js';
+
+/** 排队指令带的图片：文件存在对话目录里，指令里只记引用和本地绝对路径 */
+export interface PendingImage {
+  name: string;
+  type: string;
+  size: number;
+  file: string; // 对话目录里的文件名（页面用它拼 url）
+  path: string; // 本地绝对路径（钩子注入时告诉 AI 用 Read 读）
+}
 
 export interface PendingInstruction {
   id: string;
-  content: string;
+  content: string; // 只有图片时可以为空
   createdAt: number;
   threadId?: string | undefined; // 来自聊天页时记录所属对话
+  images?: PendingImage[] | undefined;
 }
 
 export interface ConsumedInstruction extends PendingInstruction {
@@ -33,11 +43,7 @@ interface StoreFile {
 const HISTORY_TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_CONTENT_LEN = 4000;
 
-function getDataDir(): string {
-  const fromEnv = process.env['MCP_FEEDBACK_DATA_DIR'];
-  if (fromEnv) return fromEnv;
-  return path.join(os.homedir(), '.mcp-feedback-collector');
-}
+const getDataDir = resolveDataDir;
 
 function getFilePath(): string {
   return path.join(getDataDir(), 'pending-instructions.json');
@@ -151,9 +157,10 @@ export const PendingInstructionStore = {
   /**
    * 添加一条临时指令到队列尾部
    */
-  add(content: string, opts?: { threadId?: string | undefined }): PendingInstruction {
+  add(content: string, opts?: { threadId?: string | undefined; images?: PendingImage[] | undefined }): PendingInstruction {
     const trimmed = (content || '').trim().slice(0, MAX_CONTENT_LEN);
-    if (!trimmed) {
+    const images = opts?.images?.length ? opts.images : undefined;
+    if (!trimmed && !images) {
       throw new Error('Instruction content is empty');
     }
     const inst: PendingInstruction = {
@@ -161,6 +168,7 @@ export const PendingInstructionStore = {
       content: trimmed,
       createdAt: Date.now(),
       threadId: opts?.threadId,
+      images,
     };
     withLock(() => {
       const store = readStore();

@@ -7,11 +7,20 @@
  *   - 取出后归档到 history 文件，保留 24h，方便用户回查
  *   - 文件读写带简易锁防并发损坏
  */
+/** 排队指令带的图片：文件存在对话目录里，指令里只记引用和本地绝对路径 */
+export interface PendingImage {
+    name: string;
+    type: string;
+    size: number;
+    file: string;
+    path: string;
+}
 export interface PendingInstruction {
     id: string;
     content: string;
     createdAt: number;
     threadId?: string | undefined;
+    images?: PendingImage[] | undefined;
 }
 export interface ConsumedInstruction extends PendingInstruction {
     consumedAt: number;
@@ -22,6 +31,7 @@ export declare const PendingInstructionStore: {
      */
     add(content: string, opts?: {
         threadId?: string | undefined;
+        images?: PendingImage[] | undefined;
     }): PendingInstruction;
     /**
      * 列出当前 pending 队列（不消费、用于 web UI 显示）

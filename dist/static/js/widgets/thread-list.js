@@ -1,5 +1,6 @@
-// 左侧对话列表：搜索、状态点、未读标记、删除、声音开关、连接状态
+// 左侧对话列表：搜索、运行状态（转圈 / 绿点 / 灰色）、未读标记、删除、声音开关、连接状态
 import { store } from '../core/state.js';
+import { presence } from '../core/thread-state.js';
 import { h, fmtRelative } from '../core/utils.js';
 
 export function mountThreadList(root, ctx) {
@@ -49,13 +50,18 @@ export function mountThreadList(root, ctx) {
         e.stopPropagation();
         if (confirm(`删除对话「${t.title}」？聊天记录和图片都会被清除。`)) ctx.deleteThread(t.id);
       });
+      const state = presence(t);
+      const indicator = state === 'running' ? h('span', { class: 'tl-spin', title: 'AI 正在运行' }) : state === 'result' ? h('span', { class: 'tl-done', title: '已有结果，等你回复' }) : null;
       const item = h(
         'div',
-        { class: `tl-item${t.id === activeId ? ' active' : ''}`, dataset: { id: t.id } },
-        h('span', { class: `tl-dot ${t.status}` }),
-        h('div', { class: 'tl-main' }, h('div', { class: 'tl-title', text: t.title }), h('div', { class: 'tl-preview', text: t.preview || '（暂无消息）' })),
-        h('div', { class: 'tl-side' }, h('span', { class: 'tl-time', text: fmtRelative(t.updatedAt) }), isUnread(t) ? h('span', { class: 'tl-badge' }) : null),
-        del
+        { class: `tl-item ${state}${t.id === activeId ? ' active' : ''}`, dataset: { id: t.id } },
+        h('div', { class: 'tl-row' }, h('div', { class: 'tl-title', text: t.title }), indicator),
+        h(
+          'div',
+          { class: 'tl-row tl-sub' },
+          h('div', { class: 'tl-preview', text: t.preview || '（暂无消息）' }),
+          h('div', { class: 'tl-meta' }, h('span', { class: 'tl-time', text: fmtRelative(t.updatedAt) }), isUnread(t) ? h('span', { class: 'tl-badge' }) : null, del)
+        )
       );
       item.addEventListener('click', () => ctx.selectThread(t.id));
       list.append(item);

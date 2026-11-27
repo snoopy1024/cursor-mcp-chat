@@ -10,7 +10,7 @@
  */
 import { ImageData } from '../../types/index.js';
 import { PendingInstruction } from '../../utils/pending-instruction-store.js';
-import { ThreadMeta } from './thread-store.js';
+import { ThreadMeta, StoredImage } from './thread-store.js';
 type Emit = (event: string, payload: unknown) => void;
 export declare class HubService {
     private readonly emit;
@@ -36,11 +36,21 @@ export declare class HubService {
         images?: ImageData[] | undefined;
         end?: boolean | undefined;
     }): void;
+    /**
+     * 用户发出一条排队指令：写进队列（AI 之后取走）+ 在聊天里记一个气泡。
+     * images 是已经存在这个对话目录里的图片（先上传、再引用）。
+     */
+    queueInstruction(p: {
+        threadId: string;
+        text: string;
+        images?: StoredImage[] | undefined;
+    }): PendingInstruction;
     /** AI 工作中（或会话已结束）时，用户排队了一条指令 */
     recordQueued(p: {
         threadId: string;
         text: string;
         pendingId: string;
+        images?: StoredImage[] | undefined;
     }): void;
     /**
      * AI 取走了排队指令：把对应气泡标记为“已送达”。

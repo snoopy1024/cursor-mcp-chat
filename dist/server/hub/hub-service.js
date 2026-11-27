@@ -9,6 +9,7 @@
  *   hub:thread_removed   线程被删除
  */
 import { randomUUID } from 'crypto';
+import { PendingInstructionStore } from '../../utils/pending-instruction-store.js';
 import { ThreadStore, publicMessage, deriveTitle } from './thread-store.js';
 export class HubService {
     emit;
@@ -87,6 +88,24 @@ export class HubService {
         });
         this.pushThread(meta);
     }
+    /**
+     * 用户发出一条排队指令：写进队列（AI 之后取走）+ 在聊天里记一个气泡。
+     * images 是已经存在这个对话目录里的图片（先上传、再引用）。
+     */
+    queueInstruction(p) {
+        const images = (p.images ?? []).flatMap((s) => {
+            const abs = ThreadStore.filePath(p.threadId, s.file);
+            return abs ? [{ ...s, path: abs }] : [];
+        });
+        const inst = PendingInstructionStore.add(p.text, { threadId: p.threadId, images });
+        this.recordQueued({
+            threadId: p.threadId,
+            text: inst.content,
+            pendingId: inst.id,
+            images: images.map(({ path: _path, ...stored }) => stored),
+        });
+        return inst;
+    }
     /** AI 工作中（或会话已结束）时，用户排队了一条指令 */
     recordQueued(p) {
         const thread = ThreadStore.get(p.threadId);
@@ -96,6 +115,7 @@ export class HubService {
             role: 'user',
             kind: 'queued',
             text: p.text,
+            images: p.images?.length ? p.images : undefined,
             pendingId: p.pendingId,
             delivered: false,
         });

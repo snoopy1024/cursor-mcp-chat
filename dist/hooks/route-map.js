@@ -5,13 +5,12 @@
 //   2. 退路：工作区目录名 == 网页对话标题（规则里要求 AI 把项目名当 title）
 // 两者都对不上就不注入——指令留在队列里，等 AI 下次汇报/检查时照常取走，宁可慢也不串线。
 import fs from 'fs';
-import os from 'os';
 import path from 'path';
+import { getDataDir } from '../utils/data-dir.js';
 import { ThreadStore } from '../server/hub/thread-store.js';
 const MAX_ROUTES = 50;
 function routesFile() {
-    const root = process.env['MCP_FEEDBACK_DATA_DIR'] || path.join(os.homedir(), '.mcp-feedback-collector');
-    return path.join(root, 'hook-routes.json');
+    return path.join(getDataDir(), 'hook-routes.json');
 }
 function readRoutes() {
     try {

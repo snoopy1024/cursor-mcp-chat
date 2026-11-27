@@ -79,7 +79,7 @@ export declare class WebServer {
     private markHumanActivity;
     /** AI 通过 check_pending_instructions 取走指令后调用：把聊天页里的排队气泡标记为已送达 */
     onInstructionsConsumed(items: PendingInstruction[]): void;
-    /** 会话已结束时收到聊天页的回复：存为排队指令 */
+    /** 会话已结束时收到聊天页的回复：存为排队指令（图片先存进对话目录，随指令一起排队） */
     private queueAsPending;
     /** AI 新开会话（汇报或续等）时，如果用户已排队了指令，直接作为结果送达 */
     private completeSessionWithQueued;

@@ -3,12 +3,32 @@
  */
 
 import express from 'express';
-import { ThreadStore, publicMessage } from '../hub/thread-store.js';
+import { randomUUID } from 'crypto';
+import { ThreadStore, StoredImage, publicMessage } from '../hub/thread-store.js';
 import { HubService } from '../hub/hub-service.js';
 import { PendingInstructionStore } from '../../utils/pending-instruction-store.js';
+import { MAX_IMAGES_PER_MESSAGE } from '../../utils/limits.js';
 import { logger } from '../../utils/logger.js';
+import type { ImageData } from '../../types/index.js';
 
-export function registerThreadRoutes(app: express.Application, hub: HubService, onHumanActivity: () => void): void {
+type ProcessImages = (images: ImageData[]) => Promise<ImageData[]>;
+
+const fileUrl = (threadId: string, file: string): string => `/api/threads/${threadId}/files/${file}`;
+
+/** 页面传来的图片字段：只收字符串字段齐全的，size 缺失时按 base64 长度估算 */
+function toImageData(raw: unknown): ImageData | null {
+  const r = raw as Partial<ImageData> | null;
+  if (!r || typeof r.name !== 'string' || typeof r.data !== 'string' || typeof r.type !== 'string') return null;
+  const size = typeof r.size === 'number' && r.size > 0 ? r.size : Math.floor(r.data.length * 0.75);
+  return { name: r.name, data: r.data, type: r.type, size };
+}
+
+export function registerThreadRoutes(
+  app: express.Application,
+  hub: HubService,
+  onHumanActivity: () => void,
+  processImages: ProcessImages
+): void {
   app.get('/api/threads', (_req, res) => {
     res.json({ success: true, threads: ThreadStore.list() });
   });
@@ -37,22 +57,67 @@ export function registerThreadRoutes(app: express.Application, hub: HubService, 
     res.status(ok ? 200 : 404).json({ success: ok, ...(ok ? {} : { error: '对话不存在' }) });
   });
 
-  // AI 工作中（没有等待中的会话）时，用户把指令发出去。AI 下一次调用工具后（Cursor 钩子）、
-  // 或下次汇报 / check_pending_instructions 时取走
-  app.post('/api/threads/:id/queue', (req, res) => {
+  // 先上传图片：压缩/校验后存进对话目录，返回文件引用。
+  // 待发送卡片、排队指令都只带这个引用（不在浏览器里存 base64，也不重复上传）
+  app.post('/api/threads/:id/images', async (req, res) => {
     const id = req.params.id;
-    const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
     if (!ThreadStore.get(id)) {
       res.status(404).json({ success: false, error: '对话不存在' });
       return;
     }
-    if (!text) {
+    const raw: unknown[] = Array.isArray(req.body?.images) ? req.body.images : [];
+    if (!raw.length) {
+      res.status(400).json({ success: false, error: '没有收到图片' });
+      return;
+    }
+    if (raw.length > MAX_IMAGES_PER_MESSAGE) {
+      res.status(400).json({ success: false, error: `一次最多 ${MAX_IMAGES_PER_MESSAGE} 张图片` });
+      return;
+    }
+    const images = raw.map(toImageData);
+    if (images.some((i) => !i)) {
+      res.status(400).json({ success: false, error: '图片数据不完整' });
+      return;
+    }
+    try {
+      const processed = await processImages(images as ImageData[]);
+      const stored = ThreadStore.saveImages(id, `up-${randomUUID()}`, processed);
+      res.json({ success: true, images: stored.map((s) => ({ ...s, url: fileUrl(id, s.file) })) });
+    } catch (e) {
+      res.status(400).json({ success: false, error: `图片处理失败：${(e as Error).message}` });
+    }
+  });
+
+  // AI 工作中（没有等待中的会话）时，用户把指令发出去（可带已上传的图片，最多 6 张）。
+  // AI 下一次调用工具后（Cursor 钩子）、或下次汇报 / check_pending_instructions 时取走
+  app.post('/api/threads/:id/queue', (req, res) => {
+    const id = req.params.id;
+    const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
+    const refs: unknown[] = Array.isArray(req.body?.images) ? req.body.images : [];
+    if (!ThreadStore.get(id)) {
+      res.status(404).json({ success: false, error: '对话不存在' });
+      return;
+    }
+    if (refs.length > MAX_IMAGES_PER_MESSAGE) {
+      res.status(400).json({ success: false, error: `最多 ${MAX_IMAGES_PER_MESSAGE} 张图片` });
+      return;
+    }
+    const images: StoredImage[] = [];
+    for (const ref of refs) {
+      const r = ref as { file?: unknown; name?: unknown } | null;
+      const stored = typeof r?.file === 'string' ? ThreadStore.describeFile(id, r.file, typeof r.name === 'string' ? r.name : undefined) : null;
+      if (!stored) {
+        res.status(400).json({ success: false, error: '有图片已失效，请重新添加' });
+        return;
+      }
+      images.push(stored);
+    }
+    if (!text && !images.length) {
       res.status(400).json({ success: false, error: '内容不能为空' });
       return;
     }
     try {
-      const inst = PendingInstructionStore.add(text, { threadId: id });
-      hub.recordQueued({ threadId: id, text: inst.content, pendingId: inst.id });
+      const inst = hub.queueInstruction({ threadId: id, text, images });
       onHumanActivity();
       res.json({ success: true, id: inst.id });
     } catch (e) {
@@ -84,6 +149,8 @@ export function registerThreadRoutes(app: express.Application, hub: HubService, 
     }
     hub.recordWithdrawn({ threadId: id, pendingId });
     onHumanActivity();
-    res.json({ success: true, text: msg.text });
+    // 图片文件还在对话目录里：连同文字一起还给页面，放回待发送区后可以直接重新发
+    const images = (publicMessage(id, msg)['images'] as unknown[] | undefined) ?? [];
+    res.json({ success: true, text: msg.text, images });
   });
 }
