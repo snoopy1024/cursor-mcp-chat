@@ -50,7 +50,7 @@ export function mountMessageList(root) {
 
   function renderAll() {
     const id = store.get('activeId');
-    if (!id) return showEmpty('Cursor Feedback', '选择左侧的对话，或等待 AI 发来新的汇报。');
+    if (!id) return showEmpty('FeedBack', '选择左侧的对话，或等待 AI 发来新的汇报。');
     const list = store.get('messages')[id];
     if (!list) return showEmpty('加载中…', '');
     if (!list.length) return showEmpty('还没有消息', '');

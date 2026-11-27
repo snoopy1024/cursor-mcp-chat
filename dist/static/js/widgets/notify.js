@@ -1,7 +1,7 @@
 // 新消息提醒：提示音、系统通知、标签页标题计数、后台重复提醒
 import { store } from '../core/state.js';
 
-const BASE_TITLE = 'Cursor Feedback';
+const BASE_TITLE = 'FeedBack';
 const REPEAT_RING_MS = 30000;
 
 let audioCtx = null;

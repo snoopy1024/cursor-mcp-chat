@@ -4,7 +4,7 @@
 
 .stg-card {
   display: flex; align-items: center; gap: 8px;
-  background: var(--bg-elev); border: 1px solid var(--border); border-radius: 18px;
+  background: var(--composer-bg); border: 1px solid var(--border); border-radius: 20px;
   padding: 7px 8px 7px 16px;
   transition: border-color 0.15s, opacity 0.15s;
 }
@@ -50,7 +50,7 @@
 
 .stg-send {
   width: 30px; height: 30px; padding: 0; margin-left: 4px; border: none; border-radius: 50%;
-  background: var(--accent); color: var(--accent-fg); font-size: 17px; font-weight: 700; line-height: 1;
+  background: var(--btn-bg); color: var(--btn-fg); font-size: 17px; font-weight: 700; line-height: 1;
 }
-.stg-send:hover:not(:disabled) { background: var(--accent-hover); }
+.stg-send:hover:not(:disabled) { opacity: 0.85; }
 .stg-send:disabled { background: var(--active); color: var(--text-faint); cursor: not-allowed; }

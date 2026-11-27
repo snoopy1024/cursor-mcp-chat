@@ -3,6 +3,7 @@ import { store } from '../core/state.js';
 import { api } from '../core/api.js';
 import { staged } from '../core/staged.js';
 import { h, fmtTime, copyText } from '../core/utils.js';
+import { icon } from '../core/icons.js';
 import { renderMarkdown } from '../core/markdown.js';
 import { openLightbox } from './lightbox.js';
 import { toast } from './toast.js';
@@ -33,12 +34,17 @@ function queuedStatus(m) {
   return [h('span', { class: 'tag queued', title: 'AI 调用下一个工具时就会收到', text: '已发出' }), withdrawButton(m)];
 }
 
+// 复制：图标按钮（ChatGPT 风格），成功后短暂变成对勾
 function copyButton(getText) {
-  const btn = h('button', { type: 'button', text: '复制' });
+  const btn = h('button', { type: 'button', class: 'ic', title: '复制', 'aria-label': '复制' }, icon('copy', 16));
   btn.addEventListener('click', async () => {
     const ok = await copyText(getText());
-    btn.textContent = ok ? '已复制' : '复制失败';
-    setTimeout(() => (btn.textContent = '复制'), 1400);
+    btn.replaceChildren(icon(ok ? 'check' : 'copy', 16));
+    btn.title = ok ? '已复制' : '复制失败';
+    setTimeout(() => {
+      btn.replaceChildren(icon('copy', 16));
+      btn.title = '复制';
+    }, 1400);
   });
   return btn;
 }
@@ -50,7 +56,7 @@ function buildAi(m) {
   return h(
     'div',
     { class: 'msg ai', dataset: { id: m.id } },
-    h('div', { class: 'msg-col' }, body, h('div', { class: 'msg-foot' }, h('span', { text: fmtTime(m.ts) }), copyButton(() => m.text)))
+    h('div', { class: 'msg-col' }, body, h('div', { class: 'msg-foot' }, copyButton(() => m.text), h('span', { class: 'time', text: fmtTime(m.ts) })))
   );
 }
 

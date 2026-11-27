@@ -1,0 +1,31 @@
+// 线条图标（ChatGPT 风格）：icon('copy') 返回一个可直接放进 DOM 的 <svg>，颜色跟随文字
+const NS = 'http://www.w3.org/2000/svg';
+
+const PATHS = {
+  copy: ['M9 9h10v10H9z', 'M5 15V5h10'],
+  check: ['M5 12.5l4.5 4.5L19 7.5'],
+  plus: ['M12 5v14', 'M5 12h14'],
+  arrowUp: ['M12 19V5', 'M5.5 11.5L12 5l6.5 6.5'],
+  search: ['M11 4a7 7 0 100 14 7 7 0 000-14z', 'M20 20l-4-4'],
+  bell: ['M6 16V11a6 6 0 1112 0v5l1.5 2h-15z', 'M10 21h4'],
+  bellOff: ['M6 16V11a6 6 0 019-5.2', 'M18 11v5l1.5 2H8', 'M10 21h4', 'M4 4l16 16'],
+};
+
+export function icon(name, size = 18) {
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('width', size);
+  svg.setAttribute('height', size);
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '2');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  for (const d of PATHS[name] || []) {
+    const p = document.createElementNS(NS, 'path');
+    p.setAttribute('d', d);
+    svg.append(p);
+  }
+  return svg;
+}

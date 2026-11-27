@@ -17,12 +17,12 @@
 
 .msg-col { min-width: 0; max-width: 100%; }
 .msg.ai .msg-col { flex: 1; }
-.msg.user .msg-col { max-width: 82%; display: flex; flex-direction: column; align-items: flex-end; }
+.msg.user .msg-col { max-width: 75%; display: flex; flex-direction: column; align-items: flex-end; }
 
 .bubble {
   background: var(--user-bubble);
-  border-radius: 18px;
-  padding: 9px 16px;
+  border-radius: 22px;
+  padding: 10px 18px;
   white-space: pre-wrap;
   word-break: break-word;
   overflow-wrap: anywhere;
@@ -38,6 +38,10 @@
   background: none; border: none; padding: 2px 6px; border-radius: 6px; color: var(--text-faint); font-size: 12px;
 }
 .msg-foot button:hover { background: var(--hover); color: var(--text); }
+/* 图标按钮：和 ChatGPT 消息下方的那排小图标一样 */
+.msg-foot button.ic { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border-radius: 8px; }
+.msg.ai .msg-foot { margin-top: 2px; gap: 4px; }
+.msg-foot .time { font-variant-numeric: tabular-nums; }
 
 .tag {
   font-size: 11.5px; padding: 1px 8px; border-radius: 999px;

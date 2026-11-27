@@ -1,28 +1,30 @@
-.cp { flex: none; padding: 6px 20px 16px; }
+.cp { flex: none; padding: 6px 20px 12px; }
 .cp-inner { max-width: var(--col-width); margin: 0 auto; }
 
 .cp-chips { display: flex; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
 .cp-chip {
   background: transparent; border: 1px solid var(--border); border-radius: 999px;
-  padding: 4px 14px; font-size: 13px; color: var(--text-dim);
+  padding: 6px 16px; font-size: 13.5px; color: var(--text-dim);
 }
 .cp-chip:hover { background: var(--hover); color: var(--text); }
 .cp-chip:disabled { opacity: 0.4; cursor: not-allowed; }
 
+/* ChatGPT 风格：一个大圆角输入框，左边 +（加图片），右边圆形发送按钮 */
 .cp-box {
-  background: var(--bg-elev);
+  background: var(--composer-bg);
   border: 1px solid var(--border);
-  border-radius: 24px;
-  padding: 10px 12px 8px 16px;
-  transition: border-color 0.15s;
+  border-radius: 28px;
+  padding: 8px 10px;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.06);
+  transition: border-color 0.15s, box-shadow 0.15s;
 }
-.cp-box:focus-within { border-color: var(--text-faint); }
+.cp-box:focus-within { border-color: var(--text-faint); box-shadow: 0 2px 16px rgba(0, 0, 0, 0.1); }
 .cp-box.is-queue { border-style: dashed; }
 
-.cp-previews { display: flex; flex-wrap: wrap; gap: 8px; padding: 2px 0 8px; }
+.cp-previews { display: flex; flex-wrap: wrap; gap: 8px; padding: 6px 8px 8px; }
 .cp-prev { position: relative; }
 .cp-prev img {
-  width: 64px; height: 64px; object-fit: cover; border-radius: 10px;
+  width: 64px; height: 64px; object-fit: cover; border-radius: 12px;
   border: 1px solid var(--border); display: block; cursor: zoom-in;
 }
 .cp-prev button {
@@ -32,26 +34,38 @@
 }
 .cp-prev button:hover { color: var(--danger); }
 
+.cp-line { display: flex; align-items: flex-end; gap: 6px; }
+
 .cp-ta {
-  display: block; width: 100%; resize: none; border: none; outline: none; background: transparent;
-  color: var(--text); font: inherit; line-height: 1.55; max-height: 220px; min-height: 26px; padding: 2px 0;
+  flex: 1; min-width: 0; display: block; resize: none; border: none; outline: none; background: transparent;
+  color: var(--text); font: inherit; font-size: 16px; line-height: 24px; max-height: 220px; min-height: 36px; padding: 6px 4px;
 }
 .cp-ta::placeholder { color: var(--text-faint); }
 
-.cp-row { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
 .cp-tool {
-  background: none; border: none; width: 32px; height: 32px; border-radius: 50%;
-  font-size: 18px; color: var(--text-dim); padding: 0;
+  flex: none; display: grid; place-items: center;
+  background: none; border: none; width: 36px; height: 36px; border-radius: 50%;
+  color: var(--text-dim); padding: 0;
 }
-.cp-tool:hover { background: var(--hover); color: var(--text); }
-.cp-hint { flex: 1; font-size: 12px; color: var(--text-faint); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cp-tool:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+.cp-tool:disabled { opacity: 0.4; cursor: not-allowed; }
 
 .cp-send {
-  flex: none; height: 34px; min-width: 34px; padding: 0 14px; border: none; border-radius: 999px;
-  background: var(--accent); color: var(--accent-fg); font-size: 14px; font-weight: 500;
+  flex: none; display: grid; place-items: center;
+  width: 36px; height: 36px; padding: 0; border: none; border-radius: 50%;
+  background: var(--btn-bg); color: var(--btn-fg);
+  transition: opacity 0.15s;
 }
-.cp-send:hover:not(:disabled) { background: var(--accent-hover); }
+.cp-send:hover:not(:disabled) { opacity: 0.85; }
 .cp-send:disabled { background: var(--active); color: var(--text-faint); cursor: not-allowed; }
+.cp-send.is-loading svg { display: none; }
+.cp-send.is-loading::after {
+  content: ''; width: 14px; height: 14px; border-radius: 50%;
+  border: 2px solid currentColor; border-top-color: transparent; animation: cp-spin 0.8s linear infinite;
+}
+@keyframes cp-spin { to { transform: rotate(360deg); } }
+
+.cp-hint { margin-top: 8px; text-align: center; font-size: 12px; color: var(--text-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .drop-overlay {
   position: fixed; inset: 0; z-index: 60; display: none; place-content: center;

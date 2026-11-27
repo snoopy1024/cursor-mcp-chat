@@ -8,6 +8,7 @@ import { api } from '../core/api.js';
 import { staged } from '../core/staged.js';
 import { urlToImageData } from '../core/image-data.js';
 import { MAX_IMAGES } from '../core/limits.js';
+import { icon } from '../core/icons.js';
 import { h } from '../core/utils.js';
 import { createAttachments } from './image-attachments.js';
 import { mountStaging } from './staging.js';
@@ -21,10 +22,10 @@ export function mountComposer(root, ctx) {
   const previews = h('div', { class: 'cp-previews hidden' });
   const ta = h('textarea', { class: 'cp-ta', rows: '1', spellcheck: 'false' });
   const fileInput = h('input', { type: 'file', accept: 'image/*', multiple: true, class: 'hidden' });
-  const attachBtn = h('button', { class: 'cp-tool', type: 'button', title: '添加图片（也可直接粘贴 / 拖拽）', text: '🖼' });
+  const attachBtn = h('button', { class: 'cp-tool', type: 'button', title: '添加图片（也可直接粘贴 / 拖拽）', 'aria-label': '添加图片' }, icon('plus', 20));
   const hint = h('div', { class: 'cp-hint' });
-  const sendBtn = h('button', { class: 'cp-send', type: 'button', text: '发送' });
-  const boxEl = h('div', { class: 'cp-box' }, previews, ta, h('div', { class: 'cp-row' }, attachBtn, hint, sendBtn));
+  const sendBtn = h('button', { class: 'cp-send', type: 'button' }, icon('arrowUp', 18));
+  const boxEl = h('div', { class: 'cp-box' }, previews, h('div', { class: 'cp-line' }, attachBtn, ta, sendBtn));
 
   const chipContinue = h('button', { class: 'cp-chip', type: 'button', text: '继续' });
   const chipEnd = h('button', { class: 'cp-chip', type: 'button', text: '结束对话' });
@@ -32,7 +33,7 @@ export function mountComposer(root, ctx) {
   const dropOverlay = h('div', { class: 'drop-overlay', text: '松开以添加图片' });
   const stagingRoot = h('div', { class: 'stg hidden' });
 
-  root.append(h('div', { class: 'cp' }, h('div', { class: 'cp-inner' }, chips, stagingRoot, boxEl)), fileInput, dropOverlay);
+  root.append(h('div', { class: 'cp' }, h('div', { class: 'cp-inner' }, chips, stagingRoot, boxEl, hint)), fileInput, dropOverlay);
 
   let busy = false;
   let uploading = false; // 正在把图片传到服务器（加入待发送区 / 直接排队发出时）
@@ -65,14 +66,17 @@ export function mountComposer(root, ctx) {
     chipContinue.disabled = busy;
     chipEnd.disabled = busy;
     sendBtn.disabled = busy || uploading || m === 'none' || !hasContent;
-    sendBtn.textContent = uploading ? '上传中…' : busy ? '发送中…' : m === 'queue' ? '加入待发送' : '发送';
+    const sendLabel = uploading ? '上传中…' : busy ? '发送中…' : m === 'queue' ? '加入待发送' : '发送';
+    sendBtn.title = sendLabel;
+    sendBtn.setAttribute('aria-label', sendLabel);
+    sendBtn.classList.toggle('is-loading', uploading || busy);
     ta.placeholder =
       m === 'reply'
         ? '回复 AI…'
         : m === 'queue'
           ? ended
-            ? '对话已结束：先写下来放进待发送区，等 AI 再次发起反馈时发出'
-            : 'AI 正在工作：Enter 放进待发送区，点 ↑ 发出，AI 下一步就会收到'
+            ? '对话已结束：先写下来，等 AI 再次反馈时发出'
+            : 'AI 正在工作，可先写下要补充的内容…'
           : '请先在左侧选择一个对话';
     const count = attachments.count();
     const imgHint = count ? `图片 ${count}/${MAX_IMAGES}` : `可粘贴/拖拽图片（最多 ${MAX_IMAGES} 张）`;

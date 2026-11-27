@@ -2,9 +2,8 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  height: 54px;
-  padding: 0 18px;
-  border-bottom: 1px solid var(--border-soft);
+  height: 56px;
+  padding: 0 20px;
   flex: none;
 }
 .ch-menu {
@@ -14,23 +13,23 @@
 .ch-menu:hover { background: var(--hover); }
 @media (max-width: 860px) { .ch-menu { display: block; } }
 
-.ch-title { flex: 1; min-width: 0; font-weight: 600; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ch-title { flex: 1; min-width: 0; font-weight: 500; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .chip {
   flex: none;
   display: inline-flex; align-items: center; gap: 7px;
-  padding: 4px 12px;
+  padding: 4px 10px;
   border-radius: 999px;
-  font-size: 12.5px;
-  border: 1px solid var(--border);
+  font-size: 13px;
+  border: none;
   color: var(--text-dim);
-  background: var(--bg-elev);
+  background: transparent;
   font-variant-numeric: tabular-nums;
 }
 .chip i { width: 7px; height: 7px; border-radius: 50%; background: var(--text-faint); }
-.chip.waiting { color: var(--ok); border-color: rgba(78, 201, 176, 0.4); }
+.chip.waiting { color: var(--ok); }
 .chip.waiting i { background: var(--ok); animation: pulse 1.8s infinite; }
-.chip.working { color: var(--info); border-color: rgba(106, 167, 255, 0.4); }
+.chip.working { color: var(--text-dim); }
 .chip.working i { background: var(--info); animation: blink 1.2s infinite; }
 @keyframes blink { 50% { opacity: 0.25; } }
 @keyframes pulse {
