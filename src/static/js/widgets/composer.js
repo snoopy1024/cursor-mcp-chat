@@ -1,6 +1,6 @@
-// 输入框：Enter 发送 / Shift+Enter 换行、粘贴拖拽图片、草稿、快捷语；
+// 输入框：Enter 发送 / Shift+Enter 换行、粘贴拖拽图片、草稿；
 // 排版像 ChatGPT：文字在上，下面一行工具栏（左 +，右 发送）；
-// AI 在等你 -> 直接回复（placeholder 写“继续回复 AI，57:40 后会自动结束对话”，倒计时随时间走）；
+// AI 在等你 -> 直接回复（placeholder「继续回复Cursor」；倒计时和「结束对话」按钮在聊天页右上角，见 end-chat.js）；
 // AI 工作中 -> Enter 先放进上方的“待发送区”，点卡片的 ↑（或 ⌘/Ctrl+Enter）才发出，
 //              发出的指令 AI 调用下一个工具时就会收到
 // Cursor 那边已经没人在收（对话结束 / 被中止 / 被关闭）-> 发送按钮置灰，提示回 Cursor 发消息；
@@ -13,7 +13,7 @@ import { outbox } from '../core/outbox.js';
 import { staged } from '../core/staged.js';
 import { urlToImageData } from '../core/image-data.js';
 import { MAX_IMAGES } from '../core/limits.js';
-import { OFFLINE_NOTE, composerMode, composerPlaceholder, offlineReason } from '../core/thread-state.js';
+import { composerMode, composerPlaceholder } from '../core/thread-state.js';
 import { icon } from '../core/icons.js';
 import { h } from '../core/utils.js';
 import { MAX_MESSAGE_CHARS, baseName, fromFileUri, joinPaths, parsePathText, splitPaths } from '../core/path-refs.js';
@@ -25,7 +25,6 @@ import { toast } from './toast.js';
 
 const DRAFT_PREFIX = 'cf_draft_';
 const END_TEXT = '好的，本次对话到此结束，谢谢。请不要再调用反馈工具。';
-const END_QUEUE_TEXT = '用户希望结束本次对话：请在当前任务做完后收尾，不要再调用反馈工具。';
 const ACK_TIMEOUT_MS = 20000; // 回复发出后这么久还没收到服务端确认，就当发送失败
 const NO_CONNECTION = '连接中断，请等待重连后重试';
 const OFFLINE_FAIL = 'AI 已不在等你，请回到 Cursor 发一条消息后再重试';
@@ -43,18 +42,14 @@ export function mountComposer(root, ctx) {
     icon('plus', 20)
   );
   const hint = h('div', { class: 'cp-hint' });
-  const offlineNote = h('div', { class: 'cp-offline hidden', role: 'status' });
   const sendBtn = h('button', { class: 'cp-send', type: 'button' }, icon('arrowUp', 18));
   // 文字在上，下面一行工具栏：左边 +，右边发送（像 ChatGPT）
   const boxEl = h('div', { class: 'cp-box' }, pathsRoot, previews, ta, h('div', { class: 'cp-bar' }, attachBtn, sendBtn));
 
-  const chipContinue = h('button', { class: 'cp-chip', type: 'button', text: '继续' });
-  const chipEnd = h('button', { class: 'cp-chip', type: 'button', text: '结束对话' });
-  const chips = h('div', { class: 'cp-chips' }, chipContinue, chipEnd);
   const dropOverlay = h('div', { class: 'drop-overlay', text: '松开以添加图片' });
   const stagingRoot = h('div', { class: 'stg hidden' });
 
-  root.append(h('div', { class: 'cp' }, h('div', { class: 'cp-inner' }, chips, offlineNote, stagingRoot, boxEl, hint)), fileInput, dropOverlay);
+  root.append(h('div', { class: 'cp' }, h('div', { class: 'cp-inner' }, stagingRoot, boxEl, hint)), fileInput, dropOverlay);
 
   let busy = false; // 有一条回复正在发给服务端（等确认）
   let uploading = false; // 正在把图片传到服务器（加入待发送区时）
@@ -76,29 +71,19 @@ export function mountComposer(root, ctx) {
   const modeOf = composerMode;
   const mode = () => modeOf(activeThread());
 
-  // placeholder 里带倒计时（“继续回复 AI，57:40 后会自动结束对话”），等你回复时每秒刷新一次
   function syncPlaceholder() {
     const text = composerPlaceholder(activeThread());
     if (ta.placeholder !== text) ta.placeholder = text;
   }
-  setInterval(() => {
-    if (mode() === 'reply') syncPlaceholder();
-  }, 1000);
 
   function sync() {
     const m = mode();
-    const reason = offlineReason(activeThread());
     const open = canSend(m);
     const hasContent = !!ta.value.trim() || attachments.count() > 0 || pathRefs.count() > 0;
     boxEl.classList.toggle('is-queue', m === 'queue');
     boxEl.classList.toggle('is-offline', m === 'offline');
     ta.disabled = !open;
     attachBtn.disabled = !open;
-    chips.classList.toggle('hidden', m !== 'reply');
-    chipContinue.disabled = busy;
-    chipEnd.disabled = busy;
-    offlineNote.classList.toggle('hidden', m !== 'offline');
-    if (reason) offlineNote.textContent = OFFLINE_NOTE[reason];
     sendBtn.disabled = busy || uploading || !open || !hasContent;
     const sendLabel =
       m === 'offline'
@@ -320,10 +305,13 @@ export function mountComposer(root, ctx) {
   // 按钮/Enter：AI 在等你 -> 直接回复；AI 工作中 -> 先放进待发送区
   const submit = () => (mode() === 'queue' ? stage() : send());
   sendBtn.addEventListener('click', submit);
-  chipContinue.addEventListener('click', () => send({ text: '继续' }));
-  chipEnd.addEventListener('click', () => {
-    if (!confirm('结束这次对话？AI 会收到“对话结束”的通知。')) return;
-    send(mode() === 'reply' ? { text: END_TEXT, end: true } : { text: END_QUEUE_TEXT });
+
+  // 右上角「结束对话」按钮确认后（见 end-chat.js）：只发那一句固定的话，不带输入框里的内容、也不动输入框。
+  // 弹窗开着的时候状态可能已经变了（AI 走了 / 别的标签页已回复过），所以这里要重新判断
+  bus.on('chat:end', () => {
+    if (mode() !== 'reply') return toast('AI 已经不在等你回复了，没有可结束的等待', 'error');
+    if (busy || uploading) return toast('上一条还在发送，请稍后再试', 'error');
+    send({ text: END_TEXT, end: true });
   });
 
   ta.addEventListener('input', () => {

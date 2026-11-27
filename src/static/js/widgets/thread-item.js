@@ -1,6 +1,7 @@
-// 对话列表里的一行：标题（可就地改名）+ 等你回复时的剩余时间 + 运行状态 + 悬停出现的「⋯」菜单
+// 对话列表里的一行：标题（可就地改名）+ 右侧剩余时间 + 状态（转圈 / 绿点）+ 悬停时取代它们的「⋯」菜单
 import { icon } from '../core/icons.js';
 import { h, fmtCountdown } from '../core/utils.js';
+import { rowIndicator } from '../core/thread-state.js';
 import { openMenu } from './thread-menu.js';
 
 /** 剩余不到这么久就提醒（变橙色） */
@@ -53,16 +54,19 @@ function renameInput(title, onDone) {
 /**
  * o: {
  *   state: 'running' | 'result' | 'idle'   运行状态
- *   active, unread, renaming               是否当前打开 / 有新汇报 / 正在改名
+ *   active, unread, renaming               是否当前打开 / 有新汇报还没看 / 正在改名
+ * 右侧：倒计时（有结果的对话始终显示）+ 它右边的绿点（有新汇报、还没点进去看；看过就消失）或转圈（AI 运行中）。
+ * 绿点 / 转圈不存在时不渲染、不占位，倒计时自动靠右。鼠标放上去它们都消失，换成「⋯」更多入口。没有红点。
  *   onSelect()  onRenameStart()  onRenameEnd(newTitleOrNull)  onDelete()
  * }
  */
 export function buildThreadItem(t, o) {
+  const kind = rowIndicator(o.state, o.unread && !o.renaming);
   const indicator =
-    o.state === 'running'
+    kind === 'running'
       ? h('span', { class: 'tl-spin', title: 'AI 正在运行' })
-      : o.state === 'result'
-        ? h('span', { class: 'tl-done', title: '已有结果，等你回复' })
+      : kind === 'new'
+        ? h('span', { class: 'tl-done', title: '有新汇报，等你回复' })
         : null;
 
   // 只有 AI 在等你回复、且服务端给了熔断时刻时才显示倒计时
@@ -89,9 +93,8 @@ export function buildThreadItem(t, o) {
       title: o.renaming ? null : t.preview || t.title,
     },
     o.renaming ? renameInput(t.title, o.onRenameEnd) : h('div', { class: 'tl-title', text: t.title }),
-    o.unread && !o.renaming ? h('span', { class: 'tl-badge', title: '有新汇报' }) : null,
     time,
-    h('span', { class: 'tl-state' }, indicator),
+    indicator ? h('span', { class: 'tl-state' }, indicator) : null,
     o.renaming ? null : more
   );
   if (!o.renaming) item.addEventListener('click', o.onSelect);

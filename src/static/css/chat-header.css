@@ -14,3 +14,13 @@
 @media (max-width: 860px) { .ch-menu { display: block; } }
 
 .ch-title { flex: 1; min-width: 0; font-weight: 500; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* 右上角「50:29 结束对话」：不抢眼，灰色描边小按钮，悬停才亮一点 */
+.ch-end {
+  flex: none;
+  background: transparent; border: 1px solid var(--border); border-radius: 999px;
+  padding: 5px 14px; font-size: 13.5px; line-height: 1.4; color: var(--text-dim);
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.ch-end:hover { background: var(--hover); color: var(--text); }
+.ch-end:focus-visible { outline: 2px solid var(--text-faint); outline-offset: 2px; }

@@ -1,0 +1,37 @@
+/* 二次确认弹窗（widgets/confirm-dialog.js） */
+.dlg-overlay {
+  position: fixed; inset: 0; z-index: 70;
+  display: grid; place-items: center; padding: 20px;
+  background: rgba(0, 0, 0, 0.45);
+  animation: dlg-fade 0.14s ease-out;
+}
+.dlg {
+  width: min(100%, 420px);
+  padding: 18px;
+  background: var(--composer-bg);
+  border: 1px solid var(--border-soft);
+  border-radius: 22px;
+  box-shadow: var(--shadow);
+  animation: dlg-pop 0.16s ease-out;
+}
+.dlg-title { font-size: 18px; font-weight: 600; line-height: 1.4; color: var(--text); }
+/* 外边距 18px；标题→正文、正文→按钮视觉上都是约 28px（正文行距的半行高已计入，所以数值差 6px） */
+.dlg-msg { margin-top: 18px; font-size: 14.5px; line-height: 1.75; color: var(--text-dim); }
+.dlg-note { margin-top: 10px; font-size: 13px; line-height: 1.6; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.dlg-actions { display: flex; justify-content: flex-end; gap: 12px; margin-top: 24px; }
+
+.dlg-btn {
+  height: 40px; padding: 0 20px;
+  border: 1px solid var(--border); border-radius: 999px;
+  background: transparent; color: var(--text);
+  font: inherit; font-size: 14px;
+}
+.dlg-btn:hover { background: var(--hover); }
+.dlg-btn:focus-visible { outline: 2px solid var(--text-faint); outline-offset: 2px; }
+.dlg-btn.primary { background: var(--btn-bg); border-color: var(--btn-bg); color: var(--btn-fg); }
+.dlg-btn.primary:hover { opacity: 0.88; }
+.dlg-btn.primary.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+
+@keyframes dlg-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes dlg-pop { from { opacity: 0; transform: translateY(6px) scale(0.97); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .dlg-overlay, .dlg { animation: none; } }

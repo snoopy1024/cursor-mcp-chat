@@ -1,6 +1,6 @@
 // 对话在列表里的“活跃度”：
 //   running  AI 正在干活（用户回复后、AI 还没再次汇报）→ 黑色标题 + 右侧转圈
-//   result   AI 已经汇报、等你回复 → 黑色标题 + 右侧绿点
+//   result   AI 已经汇报、等你回复 → 黑色标题 + 右侧倒计时；有新汇报还没点进去看时再加一个绿点（见 rowIndicator）
 //   idle     已结束 / 不再运行 / AI 已不在等你 → 灰色标题
 //
 // “AI 还在不在等你”服务端能知道（thread.alive）：AI 卡在 MCP 的 wait_feedback 里时会持续打心跳；
@@ -37,29 +37,46 @@ export function composerMode(thread) {
 }
 
 /**
- * 输入框的 placeholder：等你回复和倒计时合并成一句，不再单独放状态小字。
- *   继续回复 AI，57:40 后会自动结束对话   倒计时从这次汇报弹出页面开始，回复发出后取消、下次汇报重新开始
+ * 聊天页右上角「结束对话」按钮的文案；AI 不在等你回复时没有这个按钮（返回空字符串）。
+ *   57:40 结束对话   倒计时从这次汇报弹出页面开始，回复发出后取消、下次汇报重新开始；到点后服务端会自动结束
  */
-export function composerPlaceholder(thread, now = Date.now()) {
+export function endButtonLabel(thread, now = Date.now()) {
+  if (composerMode(thread) !== 'reply') return '';
+  return thread.deadlineAt ? `${fmtCountdown(thread.deadlineAt - now)} 结束对话` : '结束对话';
+}
+
+/** 结束对话确认弹窗里的小字：不点结束的话，倒计时到点网页端也会自动结束。没有倒计时返回空字符串 */
+export function autoEndNote(thread, now = Date.now()) {
+  if (composerMode(thread) !== 'reply' || !thread.deadlineAt) return '';
+  const left = thread.deadlineAt - now;
+  return left > 0 ? `若始终没有输入，网页端也会在 ${fmtCountdown(left)} 后自动结束对话。` : '网页端即将自动结束对话。';
+}
+
+/** 输入框的 placeholder。倒计时不在这里，在右上角的结束按钮里（见 endButtonLabel） */
+export function composerPlaceholder(thread) {
   switch (composerMode(thread)) {
-    case 'reply': {
-      if (!thread.deadlineAt) return '继续回复 AI…';
-      const left = thread.deadlineAt - now;
-      return left > 0 ? `继续回复 AI，${fmtCountdown(left)} 后会自动结束对话` : '继续回复 AI，即将自动结束对话';
-    }
+    case 'reply':
+      return '继续回复Cursor';
     case 'queue':
       return 'AI 正在工作，可先写下要补充的内容…';
-    case 'offline':
-      return '请回 Cursor 发消息';
+    case 'offline': // 已结束 / AI 已停止：不再单独放横幅，提示直接写在输入框里
+      return '网页端对话已结束，如要继续对话，请在Cursor此对话里发消息重新触发';
     default:
       return '请先在左侧选择一个对话';
   }
 }
 
-export const OFFLINE_NOTE = {
-  ended: '对话已结束。想继续的话，请回到 Cursor 发一条消息，AI 会重新汇报到这里。',
-  stopped: 'AI 已经不在等你了（Cursor 里的对话已停止或被关闭）。请回到 Cursor 发一条消息，AI 会重新汇报到这里。',
-};
+/**
+ * 对话列表一行最右侧的指示（倒计时另算，有结果的对话始终显示）：
+ *   running  AI 在干活：转圈
+ *   new      有新汇报、你还没点进去看过：绿点；点进去看过后绿点消失，只剩倒计时
+ *   null     什么都不显示（没有红点：未读和绿点合并成了这一个绿点）
+ */
+export function rowIndicator(state, unread) {
+  if (state === 'running') return 'running';
+  if (state === 'result' && unread) return 'new';
+  return null;
+}
 
 export function presence(thread, now = Date.now()) {
   if (thread.status === 'waiting') return thread.alive === false ? 'idle' : 'result';

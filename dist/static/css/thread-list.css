@@ -26,7 +26,7 @@
 .tl-list { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 10px 8px; }
 .tl-section { padding: 14px 16px 6px; font-size: 12.5px; color: var(--text-faint); }
 
-/* 单行列表项：标题 + 右侧（剩余时间 / 状态），悬停时右侧换成「⋯」 */
+/* 单行列表项：标题 + 右侧（剩余时间 + 状态），悬停时右侧换成「⋯」 */
 .tl-item {
   position: relative;
   display: flex; align-items: center; gap: 8px;
@@ -34,6 +34,8 @@
   border-radius: 12px;
   cursor: pointer;
 }
+/* 行与行之间留一点缝，选中行和悬停行的深灰底色不会糊在一起 */
+.tl-item + .tl-item { margin-top: 4px; }
 .tl-item:hover, .tl-item.menu-open { background: var(--hover); }
 .tl-item.active { background: var(--active); }
 
@@ -41,10 +43,8 @@
 /* 不在运行：灰色标题 */
 .tl-item.idle .tl-title { color: var(--text-dim); }
 
-.tl-badge { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
-
-/* 状态指示：标题最右侧。运行中=转圈，有结果=绿点，不运行=不显示 */
-.tl-state { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 14px; }
+/* 状态指示：标题最右侧，在时间的右边。运行中=转圈，有新汇报还没看=绿点（看过就消失），其余不渲染——不占位，时间自动靠右 */
+.tl-state { flex: none; display: inline-flex; align-items: center; justify-content: center; }
 .tl-spin {
   width: 13px; height: 13px; border-radius: 50%;
   border: 2px solid var(--border); border-top-color: var(--text);
@@ -61,7 +61,7 @@
 }
 .tl-time.urgent { color: var(--warn); }
 
-/* 「⋯」按钮：悬停 / 菜单打开时盖在右侧的时间和状态上 */
+/* 「⋯」按钮：悬停 / 菜单打开时盖在右侧的时间和状态上（它们消失，换成更多入口） */
 .tl-more {
   position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
   display: none; align-items: center; justify-content: center;
@@ -71,12 +71,12 @@
 }
 .tl-item:hover .tl-more, .tl-item.menu-open .tl-more { display: inline-flex; }
 .tl-more:hover, .tl-item.menu-open .tl-more { color: var(--text); }
-.tl-item:hover .tl-state, .tl-item:hover .tl-badge, .tl-item:hover .tl-time,
-.tl-item.menu-open .tl-state, .tl-item.menu-open .tl-badge, .tl-item.menu-open .tl-time { visibility: hidden; }
+.tl-item:hover .tl-state, .tl-item:hover .tl-time,
+.tl-item.menu-open .tl-state, .tl-item.menu-open .tl-time { visibility: hidden; }
 /* 没有悬停的设备（手机 / 平板）：「⋯」一直显示，时间和状态让位 */
 @media (hover: none) {
   .tl-more { display: inline-flex; }
-  .tl-item .tl-state, .tl-item .tl-badge, .tl-item .tl-time { visibility: hidden; }
+  .tl-item .tl-state, .tl-item .tl-time { visibility: hidden; }
 }
 
 /* 就地改名 */
