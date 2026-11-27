@@ -14,6 +14,7 @@ import { ImageData } from '../../types/index.js';
 import { PendingInstruction, PendingInstructionStore } from '../../utils/pending-instruction-store.js';
 import { ThreadStore, ThreadMeta, ThreadMessage, StoredImage, publicMessage, deriveTitle } from './thread-store.js';
 import { Liveness } from './liveness.js';
+import { stopThread } from './thread-lifecycle.js';
 
 type Emit = (event: string, payload: unknown) => void;
 
@@ -174,6 +175,13 @@ export class HubService {
     Liveness.beat(thread.id, 'idle');
     this.pushThread(meta);
     return meta ?? thread;
+  }
+
+  /** 确认这个对话在 Cursor 里已经停了（见 CursorRunWatcher）：落盘并立刻推给页面 */
+  markCursorStopped(threadId: string): void {
+    const thread = ThreadStore.get(threadId);
+    if (!thread) return;
+    this.pushThread(stopThread(thread) ?? ThreadStore.get(threadId));
   }
 
   /** 新信息补进线程：绑定对话 ID、记下 AI 的 title、对话在 Cursor 里被改名时跟着改 */

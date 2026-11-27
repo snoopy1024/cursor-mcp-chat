@@ -1,8 +1,7 @@
 import type { HookPayload } from './hook-io.js';
 /**
- * stop 钩子这一轮没有把 AI 叫回去，说明这个对话在 Cursor 里已经停了（被中止 / 出错 / AI 收尾 / 叫回次数用完）：
- * - 还挂着“等你回复”的：标记心跳为 dead，页面立刻把发送按钮置灰；AI 之后重新来等会自动恢复
- * - 还显示“AI 执行中”的：改成已结束，页面不再继续计时
+ * stop 钩子这一轮没有把 AI 叫回去，说明这个对话在 Cursor 里已经停了（被中止 / 出错 / AI 收尾 / 叫回次数用完），
+ * 落到线程数据上（具体怎么落见 stopThread）。
  */
 export declare function markStopped(payload: HookPayload, now?: number): void;
 /**

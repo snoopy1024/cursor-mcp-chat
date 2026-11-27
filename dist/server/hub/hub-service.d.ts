@@ -67,6 +67,8 @@ export declare class HubService {
         conversationId?: string | undefined;
         chatName?: string | undefined;
     }): ThreadMeta;
+    /** 确认这个对话在 Cursor 里已经停了（见 CursorRunWatcher）：落盘并立刻推给页面 */
+    markCursorStopped(threadId: string): void;
     /** 新信息补进线程：绑定对话 ID、记下 AI 的 title、对话在 Cursor 里被改名时跟着改 */
     private identityPatch;
     /** 用户通过页面回复了 AI */

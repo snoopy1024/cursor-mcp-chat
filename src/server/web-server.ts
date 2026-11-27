@@ -25,6 +25,8 @@ import { VERSION } from '../index.js';
 import { HubService } from './hub/hub-service.js';
 import { ConsumedWatcher } from './hub/consumed-watcher.js';
 import { ThreadSyncWatcher } from './hub/thread-sync-watcher.js';
+import { CursorRunWatcher } from './hub/cursor-run-watcher.js';
+import { lookupRunState } from '../utils/cursor-run-state.js';
 import { ThreadStore } from './hub/thread-store.js';
 import { HEARTBEAT_MS, Liveness, type BeatState } from './hub/liveness.js';
 import { registerThreadRoutes } from './routes/threads.js';
@@ -72,6 +74,7 @@ export class WebServer {
   private hub: HubService;
   private consumedWatcher: ConsumedWatcher;
   private threadSyncWatcher: ThreadSyncWatcher;
+  private cursorRunWatcher: CursorRunWatcher;
   private readonly processKey = `${process.pid}-${Date.now().toString(36)}`;
   // 单次 wait_feedback 最长阻塞秒数，默认 1200（20 分钟）。阻塞期间由 utils/progress-keepalive 每 15 秒发 progress 心跳，
   // 躲过 Cursor 的 120 秒空闲超时；Cursor 自带代码里单次工具调用的总时长上限是 60 分钟，所以最多放到 3300（55 分钟）。
@@ -130,6 +133,16 @@ export class WebServer {
     this.threadSyncWatcher = new ThreadSyncWatcher({
       hasClients: () => (this.io?.engine?.clientsCount ?? 0) > 0,
       sync: () => this.hub.syncExternal()
+    });
+    // 显示“执行中”的对话，在 Cursor 里是不是早就停了（点了停止 / 对话早结束）：问 Cursor 自己
+    this.cursorRunWatcher = new CursorRunWatcher({
+      hasClients: () => (this.io?.engine?.clientsCount ?? 0) > 0,
+      candidates: () =>
+        ThreadStore.list().flatMap((t) =>
+          t.status === 'working' && t.conversationId ? [{ id: t.id, conversationId: t.conversationId }] : []
+        ),
+      probe: (conversationId) => lookupRunState(conversationId),
+      onStopped: (threadId) => this.hub.markCursorStopped(threadId)
     });
 
     this.setupMiddleware();
@@ -1331,6 +1344,7 @@ export class WebServer {
       this.startedAtMs = Date.now();
       this.consumedWatcher.start();
       this.threadSyncWatcher.start();
+      this.cursorRunWatcher.start();
 
       // 根据配置显示不同的启动信息
       const serverUrl = `http://localhost:${this.port}`;
@@ -1394,6 +1408,7 @@ export class WebServer {
       // 4. 清理会话数据
       this.consumedWatcher.stop();
       this.threadSyncWatcher.stop();
+      this.cursorRunWatcher.stop();
       this.sessionStorage.clear();
       this.sessionStorage.stopCleanupTimer();
 
@@ -1426,6 +1441,7 @@ export class WebServer {
       // 清理所有活跃会话
       this.consumedWatcher.stop();
       this.threadSyncWatcher.stop();
+      this.cursorRunWatcher.stop();
       for (const t of this.sessionTimers.values()) clearTimeout(t);
       this.sessionTimers.clear();
       this.sessionStorage.clear();

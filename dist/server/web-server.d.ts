@@ -35,6 +35,7 @@ export declare class WebServer {
     private hub;
     private consumedWatcher;
     private threadSyncWatcher;
+    private cursorRunWatcher;
     private readonly processKey;
     static readonly MAX_WAIT_SECONDS: number;
     static readonly MIN_WAIT_SECONDS: number;
