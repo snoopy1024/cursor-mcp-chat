@@ -1,8 +1,9 @@
 .ml { position: relative; flex: 1; min-height: 0; }
 .ml-scroll { position: relative; height: 100%; overflow-y: auto; }
 .ml-inner { max-width: var(--col-width); margin: 0 auto; padding: 22px 20px 0; }
-/* 消息流末尾：发送中的气泡 + AI 执行中提示（和消息同宽同列，见 working.css） */
-.ml-tail { max-width: var(--col-width); margin: 0 auto; padding: 0 20px 12px; }
+/* 消息流末尾：发送中的气泡 + AI 执行中提示（和消息同宽同列，见 working.css）。
+   底部留 40px：最后一条消息 / 执行中提示离下面的快捷按钮和输入框别太紧（算上消息自带的 18px 外边距，约 64px） */
+.ml-tail { max-width: var(--col-width); margin: 0 auto; padding: 0 20px 40px; }
 
 .ml-empty {
   height: 100%;
