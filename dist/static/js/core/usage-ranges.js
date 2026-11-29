@@ -48,10 +48,3 @@ export function formatTokens(count) {
   const tenThousands = count / 10_000;
   return Math.round(tenThousands) < 10_000 ? `${significant(tenThousands)}万` : `${significant(count / 100_000_000)}亿`;
 }
-
-/** 起止日期：同一天只写一次（今天 → 11/29；本周 → 11/23 – 11/29） */
-export function formatPeriod(start, end) {
-  const from = formatDay(start);
-  const to = formatDay(end);
-  return from === to ? from : `${from} – ${to}`;
-}

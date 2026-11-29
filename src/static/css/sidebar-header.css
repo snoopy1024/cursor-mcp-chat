@@ -1,0 +1,32 @@
+/* 侧栏顶部（widgets/sidebar-header.js）：品牌行 + Cursor 额度一行，没有卡片和底色，底部一条通栏分隔线。
+   左右边距和对话列表一样：容器各让 10px，行内文字缩进 16px，所以所有文字的左缘都在距左 26px 的同一条线上。 */
+
+.sh {
+  flex: none;
+  padding: 0 10px 10px;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.sh-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 18px 16px 12px;
+}
+.sh-logo {
+  flex: none;
+  width: 22px; height: 22px;
+  background-color: var(--text);
+  -webkit-mask: url('/img/cursor.svg') center / contain no-repeat;
+  mask: url('/img/cursor.svg') center / contain no-repeat;
+}
+.sh-name { font-weight: 600; font-size: 16px; letter-spacing: 0.1px; }
+
+.sh-conn {
+  margin-left: auto;
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 12px; color: var(--text-dim);
+}
+.sh-conn i { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
+.sh-conn.off { color: var(--danger); }
+.sh-conn.off i { background: var(--danger); }

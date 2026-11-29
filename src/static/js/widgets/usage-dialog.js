@@ -1,13 +1,15 @@
-// “Cursor 用量”弹窗：顶部是套餐额度（widgets/usage-quota.js），下面是今天 / 本周 / 本月的 Token 总数和逐条明细（中国时间）。
+// “Cursor 用量”弹窗：顶部是套餐额度（widgets/usage-quota.js），下面一行是时间范围 + 汇总（widgets/usage-stat.js）+ 刷新，
+// 再下面是今天 / 本周 / 本月的逐条明细（中国时间）。
 // 打开时先用浏览器缓存秒出，再请求新数据，只更新有变化的行（见 core/usage-rows.js）。
 
 import { api, cursorUsageRestartHint } from '../core/api.js';
 import { icon } from '../core/icons.js';
 import { createRowList } from '../core/usage-rows.js';
-import { USAGE_RANGES, formatCount, formatPeriod, formatTime, formatTokens } from '../core/usage-ranges.js';
+import { USAGE_RANGES, formatCount, formatTime, formatTokens } from '../core/usage-ranges.js';
 import { h } from '../core/utils.js';
 import { mountDialog } from './native-dialog.js';
 import { mountUsageQuota } from './usage-quota.js';
+import { createUsageStat } from './usage-stat.js';
 
 const { cursorUsage } = api;
 const rangeLabel = (id) => USAGE_RANGES.find((range) => range.id === id)?.label ?? '';
@@ -27,13 +29,11 @@ export function mountUsageDialog(account, openSettings) {
   const { cache } = account;
   const dialog = mountDialog('cu-usage-dialog', 'cu-usage-title');
 
-  const period = h('span', { class: 'cu-subtitle', 'aria-live': 'polite' });
-  const refresh = h('button', { type: 'button', class: 'cu-icon-button', title: '刷新', 'aria-label': '刷新' }, icon('refresh', 15));
+  const refresh = h('button', { type: 'button', class: 'cu-icon-button', title: '刷新额度和用量', 'aria-label': '刷新额度和用量' }, icon('refresh', 15));
   const rangeButtons = USAGE_RANGES.map(({ id, label }) =>
     h('button', { type: 'button', role: 'radio', class: 'cu-range-option', dataset: { range: id }, text: label }));
   const rangeGroup = h('div', { class: 'cu-range', role: 'radiogroup', 'aria-label': '时间范围' }, rangeButtons);
-  const tokenValue = h('strong', { class: 'cu-stat-value' });
-  const stat = h('p', { class: 'cu-stat', title: '输入 + 输出 + 缓存读写' }, '总消耗', tokenValue, 'tokens');
+  const stat = createUsageStat();
 
   const tableBody = h('tbody');
   const table = h('table', { class: 'cu-table', 'aria-label': 'Cursor 用量明细', hidden: true },
@@ -51,14 +51,12 @@ export function mountUsageDialog(account, openSettings) {
 
   dialog.append(
     h('header', { class: 'cu-usage-header' },
-      h('div', {},
-        h('h2', { id: 'cu-usage-title', text: 'Cursor 用量' }),
-        // 刷新放在它刷新的内容旁边：日期范围和记录数后面，更新时图标转圈
-        h('div', { class: 'cu-meta' }, period, refresh)),
+      h('h2', { id: 'cu-usage-title', text: 'Cursor 用量' }),
       h('button', { type: 'button', class: 'cu-close', text: '×', 'aria-label': '关闭', onClick: () => dialog.close() }),
     ),
     mountUsageQuota(account, openSettingsFromDialog),
-    h('div', { class: 'cu-toolbar' }, rangeGroup, stat),
+    // 左边切时间范围，右边是汇总；刷新按钮在汇总后面、和它隔开一点（更新时图标转圈）
+    h('div', { class: 'cu-toolbar' }, rangeGroup, h('div', { class: 'cu-summary' }, stat.element, refresh)),
     list,
   );
 
@@ -93,10 +91,7 @@ export function mountUsageDialog(account, openSettings) {
       button.setAttribute('aria-checked', String(button.dataset.range === range));
       button.tabIndex = button.dataset.range === range ? 0 : -1;
     }
-    period.textContent = meta ? `${formatPeriod(meta.start, meta.end)} · ${formatCount(meta.total)} 条记录` : '';
-    const tokens = totalTokens();
-    tokenValue.textContent = tokens !== null ? formatTokens(tokens) : refreshing ? '统计中…' : '—';
-    tokenValue.title = tokens !== null ? formatCount(tokens) : '';
+    stat.update({ total: meta ? meta.total : null, tokens: totalTokens(), pending: refreshing });
     table.hidden = rows.size === 0;
     refresh.disabled = refreshing;
     refresh.setAttribute('aria-busy', String(refreshing));

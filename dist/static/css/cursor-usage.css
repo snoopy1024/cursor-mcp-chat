@@ -1,16 +1,18 @@
-.cu-sidebar {
-  flex: none;
-  margin: 0 18px 2px;
-}
+/* 侧栏顶部的额度一行：没有底色和边框，下面是通栏分隔线（sidebar-header.css）；
+   悬停时才显示圆角底色，和对话列表的行一个样子（左右各让 10px，文字缩进 16px）。
+   行高固定：有额度时是 标题 + 进度条，没有数据时是 标题 + 一行说明，两种状态一样高 */
+.cu-sidebar { flex: none; }
 
 .cu-card {
   display: grid;
-  gap: 7px;
+  align-content: center;
+  gap: 8px;
   width: 100%;
-  padding: 11px 12px;
-  border: 1px solid var(--border-soft);
+  height: 65px;
+  padding: 0 16px;
+  border: 0;
   border-radius: 12px;
-  background: var(--composer-bg);
+  background: transparent;
   text-align: left;
 }
 
@@ -71,19 +73,16 @@
   .cu-usage-dialog[open], .cu-usage-dialog[open]::backdrop { animation: none; }
 }
 .cu-usage-dialog h2 { margin: 0; font-size: 17px; line-height: 1.35; font-weight: 600; }
-.cu-subtitle { color: var(--text-dim); font-size: 13px; }
+.cu-usage-header { flex: none; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 24px 26px 18px; }
 
-.cu-usage-header { flex: none; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 24px 26px 16px; }
-
-/* 日期范围 + 记录数 + 刷新图标在同一行；行高固定，数据到来前后标题区不会变高 */
-.cu-meta { display: flex; align-items: center; gap: 4px; min-height: 28px; margin-top: 4px; }
+/* 刷新图标：在汇总（N 次 · X Tokens）后面，和它隔开一点，看着是个独立的按钮 */
 .cu-icon-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: none;
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
   padding: 0;
   border: 0;
   border-radius: 8px;
@@ -138,16 +137,24 @@
 .cu-range-option[aria-checked='true'] { background: var(--hover); color: var(--text); font-weight: 600; }
 .cu-range-option:focus-visible { outline: 2px solid var(--info); outline-offset: 1px; }
 
+/* 工具栏右边：汇总 + 刷新按钮（和汇总隔开 10px；右边让出按钮自己的内边距，图标本身对齐内容右缘） */
+.cu-summary { display: flex; align-items: center; gap: 10px; margin-left: auto; }
+.cu-summary .cu-icon-button { margin-right: -8px; }
+
+/* 6 次 · 5768万 Tokens：数字大而深，单位小而淡，次数和 Token 用同一套字体 */
 .cu-stat {
   display: flex;
   align-items: baseline;
-  gap: 6px;
+  gap: 3px;
   margin: 0;
   color: var(--text-dim);
   font-size: 13px;
 }
 
 .cu-stat-value { color: var(--text); font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.cu-stat-unit { margin-right: 1px; }
+.cu-stat-separator { margin: 0 4px; color: var(--text-faint); }
+.cu-stat[data-empty='true'] .cu-stat-value { color: var(--text-dim); font-size: 13px; font-weight: 400; }
 
 .cu-scroll {
   flex: 1; /* 占满弹窗剩下的高度：弹窗大小固定，加载前后、切换范围时都不变 */

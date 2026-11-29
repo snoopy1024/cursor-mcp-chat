@@ -4,7 +4,7 @@
  */
 import { rangeStart, parseUsageRange, USAGE_RANGES } from '../server/usage-range.js';
 import {
-  rangeStart as pageRangeStart, formatDay, formatTime, formatTokens, formatCount, formatPeriod, USAGE_RANGES as PAGE_RANGES,
+  rangeStart as pageRangeStart, formatDay, formatTime, formatTokens, formatCount, USAGE_RANGES as PAGE_RANGES,
   isUsageRange, DEFAULT_RANGE
 } from '../static/js/core/usage-ranges.js';
 
@@ -63,11 +63,6 @@ describe('用量弹窗的显示格式', () => {
     expect(formatTime(at('2026-11-29T13:30:00Z'))).toBe('11/29 21:30');
     expect(formatTime(at('2026-11-29T16:05:00Z'))).toBe('11/30 00:05');
     expect(formatDay(at('2026-12-19T05:26:00Z'))).toBe('12/19');
-  });
-
-  test('起止日期同一天只写一次', () => {
-    expect(formatPeriod(at('2026-11-28T16:00:00Z'), at('2026-11-29T05:00:00Z'))).toBe('11/29');
-    expect(formatPeriod(at('2026-11-22T16:00:00Z'), at('2026-11-29T05:00:00Z'))).toBe('11/23 – 11/29');
   });
 
   test('Token 数量按中文习惯用万 / 亿，不到一万直接写数字', () => {

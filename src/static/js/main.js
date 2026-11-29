@@ -1,6 +1,6 @@
 import { store } from './core/state.js';
 import { createController } from './core/controller.js';
-import { mountThreadList } from './widgets/thread-list.js';
+import { mountSidebar } from './widgets/sidebar.js';
 import { mountChatHeader } from './widgets/chat-header.js';
 import { mountMessageList } from './widgets/message-list.js';
 import { mountComposer } from './widgets/composer.js';
@@ -13,7 +13,7 @@ const $ = (id) => document.getElementById(id);
 const ctx = createController();
 
 mountLightbox($('lightbox'));
-mountThreadList($('sidebar'), ctx);
+mountSidebar($('sidebar'), ctx);
 mountChatHeader($('chat-header'));
 mountMessageList($('message-list'));
 mountComposer($('composer'), ctx);

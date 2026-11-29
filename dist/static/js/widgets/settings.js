@@ -152,12 +152,20 @@ export function mountSettings(account, setSound) {
   dialog.addEventListener('close', () => { if (!dialog.open) setEditor(false, false); });
 
   return {
+    /**
+     * focusAccount：从“Cursor 额度”那一行进来，是为了配置 Token。
+     * 没配置 / 登录已失效时直接展开 Token 输入框并聚焦，用户粘贴就行；已配置时只把焦点放在“更换 Token”上。
+     */
     open(focusAccount = false) {
       if (!dialog.open) {
         setEditor(false, false);
         dialog.showModal();
       }
-      if (focusAccount && !manage.hidden) manage.focus();
+      if (!focusAccount || manage.hidden) return;
+      // configured 为 null 表示还在读取，不能当成“没配置”
+      const needsToken = account.state.get('configured') === false || account.state.get('error')?.status === 401;
+      if (needsToken) setEditor(true);
+      else manage.focus();
     },
   };
 }
