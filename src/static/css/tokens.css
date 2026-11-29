@@ -1,4 +1,4 @@
-/* 设计变量：默认深色，跟随系统切换浅色 */
+/* 设计变量：颜色模式由 core/color-mode.js 解析后应用到根元素。 */
 :root {
   color-scheme: dark;
   --bg: #212121;
@@ -34,29 +34,27 @@
   --col-width: 966px; /* 聊天内容列的最大宽度（汇报 Markdown、输入框、排队区共用，保持对齐）：太宽一行字太长不好读；代码块超出会横向滚动 */
 }
 
-@media (prefers-color-scheme: light) {
-  :root {
-    color-scheme: light;
-    --bg: #ffffff;
-    --bg-elev: #f4f4f4;
-    --sidebar-bg: #f9f9f9;
-    --border: #e3e3e3;
-    --border-soft: #ececec;
-    --text: #0d0d0d;
-    --text-dim: #5d5d5d;
-    --text-faint: #8e8e8e;
-    --user-bubble: #f4f4f4;
-    --composer-bg: #ffffff;
-    --btn-bg: #0d0d0d;
-    --btn-fg: #ffffff;
-    --accent: #c4623f;
-    --accent-hover: #b25535;
-    --code-bg: #f6f6f7;
-    --code-head: #ececee;
-    --hover: rgba(0, 0, 0, 0.05);
-    --active: rgba(0, 0, 0, 0.09);
-    --shadow: 0 10px 34px rgba(0, 0, 0, 0.12);
-    --shimmer-base: #7c7c7c;
-    --shimmer-peak: #000000;
-  }
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #ffffff;
+  --bg-elev: #f4f4f4;
+  --sidebar-bg: #f9f9f9;
+  --border: #e3e3e3;
+  --border-soft: #ececec;
+  --text: #0d0d0d;
+  --text-dim: #5d5d5d;
+  --text-faint: #8e8e8e;
+  --user-bubble: #f4f4f4;
+  --composer-bg: #ffffff;
+  --btn-bg: #0d0d0d;
+  --btn-fg: #ffffff;
+  --accent: #c4623f;
+  --accent-hover: #b25535;
+  --code-bg: #f6f6f7;
+  --code-head: #ececee;
+  --hover: rgba(0, 0, 0, 0.05);
+  --active: rgba(0, 0, 0, 0.09);
+  --shadow: 0 10px 34px rgba(0, 0, 0, 0.12);
+  --shimmer-base: #7c7c7c;
+  --shimmer-peak: #000000;
 }

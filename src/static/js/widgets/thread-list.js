@@ -1,22 +1,31 @@
 // 左侧对话列表（ChatGPT 风格）：顶部 logo + MCP-CHAT + 连接状态，
-// “最近”列表（每行见 thread-item.js），底部「标签页通知」开关
+// “最近”列表（每行见 thread-item.js），底部额度和设置
 import { store } from '../core/state.js';
 import { presence } from '../core/thread-state.js';
 import { icon } from '../core/icons.js';
 import { h } from '../core/utils.js';
 import { buildThreadItem, updateCountdown } from './thread-item.js';
 import { closeMenu } from './thread-menu.js';
+import { mountCursorUsage } from './cursor-usage.js';
+import { mountSettings } from './settings.js';
+import { createCursorAccount } from '../core/cursor-account.js';
 
 export function mountThreadList(root, ctx) {
   const list = h('div', { class: 'tl-list' });
   const conn = h('span', { class: 'tl-conn' }, h('i'), h('span'));
-  const sound = h('button', { type: 'button', class: 'tl-sound' });
-  sound.addEventListener('click', () => ctx.setSound(!store.get('soundOn')));
+  const account = createCursorAccount();
+  const settings = mountSettings(account, ctx.setSound);
+  const settingsButton = h('button', {
+    type: 'button', class: 'tl-settings', 'aria-haspopup': 'dialog', onClick: () => settings.open(),
+  }, icon('settings', 17), h('span', { text: '设置' }));
+  const usage = h('div', { class: 'cu-sidebar' });
+  mountCursorUsage(usage, account, () => settings.open(true));
 
   root.append(
     h('div', { class: 'tl-head' }, h('span', { class: 'tl-logo', 'aria-hidden': 'true' }), h('div', { class: 'tl-name', text: 'MCP-CHAT' }), conn),
     list,
-    h('div', { class: 'tl-foot' }, sound)
+    usage,
+    h('div', { class: 'tl-foot' }, settingsButton)
   );
   list.addEventListener('scroll', closeMenu, { passive: true });
 
@@ -88,22 +97,19 @@ export function mountThreadList(root, ctx) {
     row.replaceWith(editing);
   }
 
-  function renderFooter() {
+  function renderConnection() {
     const on = store.get('connected');
     conn.classList.toggle('off', !on);
     conn.title = on ? '已连接到服务' : '连接中断，正在重连…';
     conn.lastChild.textContent = on ? '已连接' : '重连中…';
-    const soundOn = store.get('soundOn');
-    sound.replaceChildren(icon(soundOn ? 'bell' : 'bellOff', 16), h('span', { text: soundOn ? '标签页通知开' : '标签页通知关' }));
-    sound.title = '有对话等你回复时：标签页闪烁 + 提示音响一次（回到这个标签页后停止）';
   }
 
   store.on(['threads', 'activeId', 'seen'], renderList);
-  store.on(['connected', 'soundOn'], renderFooter);
+  store.on('connected', renderConnection);
   window.addEventListener('focus', renderList);
   setInterval(renderList, 60000); // 工作中超过 30 分钟没动静会变灰：定时刷新一下
   // 倒计时每秒走一格：只改文字，不重绘整个列表
   setInterval(() => list.querySelectorAll('.tl-time').forEach(updateCountdown), 1000);
   renderList();
-  renderFooter();
+  renderConnection();
 }

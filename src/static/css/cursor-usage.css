@@ -1,0 +1,192 @@
+.cu-sidebar {
+  flex: none;
+  margin: 0 18px 2px;
+}
+
+.cu-card {
+  display: grid;
+  gap: 7px;
+  width: 100%;
+  padding: 11px 12px;
+  border: 1px solid var(--border-soft);
+  border-radius: 12px;
+  background: var(--composer-bg);
+  text-align: left;
+}
+
+.cu-card:hover, .cu-text-button:hover, .cu-close:hover, .cu-icon-button:hover { background: var(--hover); }
+.cu-card:focus-visible, .cu-text-button:focus-visible, .cu-close:focus-visible, .cu-icon-button:focus-visible, .cu-scroll:focus-visible {
+  outline: 2px solid var(--info);
+  outline-offset: 2px;
+}
+
+.cu-card-heading, .cu-usage-header {
+  display: flex;
+  align-items: center;
+}
+
+.cu-card-heading { gap: 8px; min-width: 0; }
+.cu-card-label { font-size: 13px; font-weight: 550; }
+.cu-card-metric { margin-left: auto; font-size: 13px; font-variant-numeric: tabular-nums; }
+.cu-chevron { color: var(--text-faint); font-size: 17px; line-height: 1; }
+.cu-card-meta { color: var(--text-dim); font-size: 12px; }
+
+.cu-meter {
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border: 0;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--border-soft);
+  color: var(--info);
+}
+
+.cu-meter::-webkit-progress-bar { background: var(--border-soft); }
+.cu-meter::-webkit-progress-value { background: var(--info); border-radius: 10px; }
+.cu-meter::-moz-progress-bar { background: var(--info); border-radius: 10px; }
+
+.cu-usage-dialog {
+  /* 居中显示在页面正中间（inset: 0 + margin: auto） */
+  inset: 0;
+  margin: auto;
+  padding: 0;
+  width: min(528px, calc(100vw - 24px)); /* 原来 660px，缩短 20% */
+  /* 高度保持原样 590px（标题区 95 + 额度面板 + 工具栏 53 + 明细列表）；
+     额度面板占的位置由下面的明细列表让出，弹窗整体不变高。窗口太矮时才压低 */
+  height: min(590px, calc(100dvh - 48px));
+  color: var(--text);
+  background: var(--composer-bg);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  box-shadow: var(--shadow);
+}
+
+.cu-usage-dialog[open] { display: flex; flex-direction: column; animation: cu-dialog-in 0.16s ease-out; }
+.cu-usage-dialog[open]::backdrop { animation: cu-backdrop-in 0.16s ease-out; }
+.cu-usage-dialog::backdrop { background: rgba(0, 0, 0, 0.26); }
+@keyframes cu-dialog-in { from { opacity: 0; transform: translateY(8px) scale(0.985); } }
+@keyframes cu-backdrop-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .cu-usage-dialog[open], .cu-usage-dialog[open]::backdrop { animation: none; }
+}
+.cu-usage-dialog h2 { margin: 0; font-size: 17px; line-height: 1.35; font-weight: 600; }
+.cu-subtitle { color: var(--text-dim); font-size: 13px; }
+
+.cu-usage-header { flex: none; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 24px 26px 16px; }
+
+/* 日期范围 + 记录数 + 刷新图标在同一行；行高固定，数据到来前后标题区不会变高 */
+.cu-meta { display: flex; align-items: center; gap: 4px; min-height: 28px; margin-top: 4px; }
+.cu-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-dim);
+}
+
+.cu-icon-button:hover { color: var(--text); }
+.cu-icon-button:disabled { cursor: default; }
+.cu-icon-button[aria-busy='true'] svg { animation: cu-spin 0.9s linear infinite; }
+@keyframes cu-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .cu-icon-button[aria-busy='true'] svg { animation-duration: 2.7s; } }
+.cu-text-button, .cu-close {
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 13px;
+}
+
+.cu-close { flex: none; padding: 0; width: 30px; height: 30px; margin: -3px -6px 0 0; font-size: 21px; line-height: 1; }
+.cu-text-button:disabled { opacity: 0.5; cursor: default; }
+.cu-toolbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  padding: 0 26px 18px;
+}
+
+.cu-range {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border-soft);
+  border-radius: 10px;
+}
+
+.cu-range-option {
+  padding: 4px 13px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 13px;
+}
+
+.cu-range-option:hover { background: var(--hover); }
+.cu-range-option[aria-checked='true'] { background: var(--hover); color: var(--text); font-weight: 600; }
+.cu-range-option:focus-visible { outline: 2px solid var(--info); outline-offset: 1px; }
+
+.cu-stat {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 0;
+  color: var(--text-dim);
+  font-size: 13px;
+}
+
+.cu-stat-value { color: var(--text); font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+.cu-scroll {
+  flex: 1; /* 占满弹窗剩下的高度：弹窗大小固定，加载前后、切换范围时都不变 */
+  min-height: 0;
+  padding-bottom: 10px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-top: 1px solid var(--border-soft);
+}
+
+.cu-table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 12.5px; }
+.cu-table th, .cu-table td {
+  padding: 12px 8px;
+  border-bottom: 1px solid var(--border-soft);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.cu-table th {
+  position: sticky;
+  top: 0;
+  color: var(--text-dim);
+  background: var(--composer-bg);
+  font-weight: 550;
+}
+
+.cu-table th:first-child, .cu-table td:first-child { width: 27%; padding-left: 26px; white-space: nowrap; }
+.cu-table th:nth-child(3), .cu-table td:nth-child(3) { width: 17%; text-align: right; font-variant-numeric: tabular-nums; }
+.cu-table th:nth-child(4), .cu-table td:nth-child(4) { width: 13%; text-align: right; font-variant-numeric: tabular-nums; }
+.cu-table th:last-child, .cu-table td:last-child { padding-right: 26px; }
+.cu-list-message { margin: 18px 26px; color: var(--text-dim); font-size: 13px; text-align: center; }
+.cu-load-more { display: block; margin: 9px auto; }
+
+.cu-usage-dialog [hidden], .cu-sidebar[hidden], .cu-meter[hidden] { display: none; }
+
+@media (max-width: 460px) {
+  .cu-usage-header { padding: 18px 18px 12px; }
+  .cu-toolbar { padding: 0 18px 14px; }
+  .cu-table th, .cu-table td { padding: 9px 4px; font-size: 11px; }
+  .cu-table th:first-child, .cu-table td:first-child { padding-left: 18px; }
+  .cu-table th:last-child, .cu-table td:last-child { padding-right: 18px; }
+}

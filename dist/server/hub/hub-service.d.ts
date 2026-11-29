@@ -34,13 +34,19 @@ export declare class HubService {
     private readonly emit;
     private readonly processKey;
     private readonly clock;
-    /** 本进程最近使用的线程：AI 续等（work_summary 为 "."）且没带标题时归到它 */
-    private lastThreadId;
+    /** 每个窗口最近使用的线程：AI 续等（work_summary 为 "."）且没带标题时归到它 */
+    private readonly lastThreadByClient;
     /** 每个线程上一次推给页面的“指纹”：用来发现钩子 / 别的进程改了状态 */
     private readonly pushed;
-    /** 本进程汇报过的线程：AI 没说自己是哪个对话时，就当它是这些对话之一（见 pendingScope） */
-    private readonly served;
+    /** 每个窗口汇报过的线程：AI 没说自己是哪个对话时，就当它是这个窗口里的这些对话之一（见 pendingScope） */
+    private readonly servedByClient;
+    /**
+     * @param processKey 默认的窗口标识：网页服务就嵌在 MCP 进程里时就是这个进程；
+     *                   由后台服务统一接待多个窗口时，每个请求自己带 clientKey
+     */
     constructor(emit: Emit, processKey: string, clock?: ThreadClock);
+    /** 记下「这个窗口汇报过这个线程」；窗口太多时丢掉最久没用的 */
+    private noteServed;
     /** 等你回复的线程附上熔断时刻和存活状态，页面据此显示剩余 mm:ss / 禁用发送 */
     view(meta: ThreadMeta): ThreadView;
     list(): ThreadView[];
@@ -66,6 +72,8 @@ export declare class HubService {
         /** 钩子认领到的 Cursor 对话 ID 和对话标题（没装钩子时都没有） */
         conversationId?: string | undefined;
         chatName?: string | undefined;
+        /** 发起汇报的窗口（MCP 进程）；不传就当作本进程 */
+        clientKey?: string | undefined;
     }): ThreadMeta;
     /** 确认这个对话在 Cursor 里已经停了（见 CursorRunWatcher）：落盘并立刻推给页面 */
     markCursorStopped(threadId: string): void;
@@ -103,9 +111,9 @@ export declare class HubService {
     /**
      * AI 主动取排队指令（check_pending_instructions）时，属于哪些对话：
      *   传了 title（和 collect_feedback 用的同一个）→ 就是那一个对话；
-     *   没传 → 本进程汇报过的对话。找不到就是空：宁可这次不取，也不替别的对话的 AI 取走。
+     *   没传 → 这个窗口汇报过的对话。找不到就是空：宁可这次不取，也不替别的对话的 AI 取走。
      */
-    pendingScope(title?: string): string[];
+    pendingScope(title?: string, clientKey?: string): string[];
     /**
      * AI 取走了排队指令：把对应气泡标记为“已送达”（页面上“排队中…”随之消失，和普通消息一样），对话回到“AI 执行中”。
      * 不再往聊天里插系统提示——气泡上的“排队中…”消失就是最好的反馈。

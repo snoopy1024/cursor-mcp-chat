@@ -9,6 +9,10 @@ export declare class MCPServer {
     private mcpServer;
     private webServer;
     private webServerLoading;
+    private backend;
+    private embedded;
+    /** 这个 MCP 进程（= 一个 Cursor 窗口）的标识：后台同时接待多个窗口，没有标题的对话靠它区分 */
+    private readonly clientKey;
     private config;
     private isRunning;
     private isMcpRunning;
@@ -43,7 +47,8 @@ export declare class MCPServer {
     private sendLogNotification;
     /** 加载（只创建对象，不启动监听）网页服务；多次调用拿到的是同一个 */
     private loadWebServer;
-    private ensureWebServer;
+    /** 工具背后干活的后端：嵌入模式（网页服务在本进程）直接调用，默认转发给后台服务 */
+    private getBackend;
     private getFeedbackUrlFromSnapshot;
     private formatFeedbackSessionResult;
     /**

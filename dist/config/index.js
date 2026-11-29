@@ -32,15 +32,6 @@ function getEnvNumber(key, defaultValue) {
     return parsed;
 }
 /**
- * 获取布尔类型的环境变量
- */
-function getEnvBoolean(key, defaultValue) {
-    const value = process.env[key];
-    if (!value)
-        return defaultValue;
-    return value.toLowerCase() === 'true';
-}
-/**
  * 创建默认配置
  */
 export function createDefaultConfig() {
@@ -53,12 +44,7 @@ export function createDefaultConfig() {
         logLevel: getEnvVar('LOG_LEVEL', 'info'),
         // 新增：服务器主机配置
         serverHost: getOptionalEnvVar('MCP_SERVER_HOST'),
-        serverBaseUrl: getOptionalEnvVar('MCP_SERVER_BASE_URL'),
-        // 新增：URL和端口优化配置
-        forcePort: getEnvBoolean('MCP_FORCE_PORT', false),
-        killProcessOnPortConflict: getEnvBoolean('MCP_KILL_PORT_PROCESS', false),
-        useFixedUrl: getEnvBoolean('MCP_USE_FIXED_URL', true), // 默认启用固定URL
-        cleanupPortOnStart: getEnvBoolean('MCP_CLEANUP_PORT_ON_START', true) // 默认启用端口清理
+        serverBaseUrl: getOptionalEnvVar('MCP_SERVER_BASE_URL')
     };
 }
 /**
@@ -103,8 +89,4 @@ export function displayConfig(config) {
     console.log(`  Log Level: ${config.logLevel}`);
     console.log(`  Server Host: ${config.serverHost || '127.0.0.1（仅本机）'}`);
     console.log(`  Server Base URL: ${config.serverBaseUrl || '自动生成'}`);
-    console.log(`  Force Port: ${config.forcePort ? 'enabled' : 'disabled'}`);
-    console.log(`  Kill Port Process: ${config.killProcessOnPortConflict ? 'enabled' : 'disabled'}`);
-    console.log(`  Use Fixed URL: ${config.useFixedUrl ? 'enabled' : 'disabled'}`);
-    console.log(`  Cleanup Port On Start: ${config.cleanupPortOnStart ? 'enabled' : 'disabled'}`);
 }

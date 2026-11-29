@@ -37,7 +37,7 @@ cursor-mcp-chat setup
 ## 它由三部分组成
 
 - **MCP 服务**：给 AI 4 个工具：`collect_feedback`（汇报并开会话）、`wait_feedback`（等你回复）、`poll_feedback`（立即查询）、`check_pending_instructions`（取走你提前排好的指令）。
-- **网页聊天页**：由 MCP 服务进程提供。
+- **网页聊天页**：由一个常驻的后台服务提供，**端口固定（默认 18053），全机只有这一个**；各个 Cursor 窗口里的 MCP 进程自己不监听端口，只把工具调用转给它（见下面「多个 Cursor 窗口」）。
 - **Cursor 钩子**：
 
   | 钩子 | 事件 | 作用 |
@@ -93,11 +93,33 @@ cursor-mcp-chat setup
 
 ## 多个 Cursor 窗口
 
-每个 Cursor 窗口会各自拉起一个 MCP 进程。端口被另一个**还在正常响应的实例**占用时（比如另一个窗口），本进程不会动它，而是自动换到相邻的空闲端口，所以第二个窗口的聊天页地址会是 `18054` 之类（AI 汇报里会给出实际地址）。所有窗口共用同一个数据目录，列表里能看到各个窗口的对话；**回复请在该窗口汇报里给出的那个地址里发**。端口上只有答不上话的僵尸进程时才会清理后沿用。
+每个 Cursor 窗口会各自拉起一个 MCP 进程，但**聊天页只有一个地址：`http://localhost:18053`**（`MCP_WEB_PORT` 可改）。
+
+- 第一个 MCP 进程启动时，会在后台拉起一个独立的服务进程（`cursor-mcp-chat daemon`）占住这个端口；之后的窗口发现它已经在了，就直接连上去，不会再开新端口，也不会换到 `18054`。
+- 所有窗口的对话都在同一个页面里，回复发在哪都能送回对应窗口的 AI。窗口里的 MCP 进程只做转发，所以关掉某个窗口不影响别的窗口，也不会丢掉正在等的回复。
+- 没有对话在等、也没有聊天页开着时，后台服务空闲 10 分钟后自己退出（`MCP_DAEMON_IDLE_MINUTES` 调整，`0` = 常驻）；下一次汇报会自动再拉起。它的日志在数据目录的 `daemon.log`。
+- 升级包之后，后台服务发现自己是旧版本且没有对话在等，会自动换成新版；有对话在等时先继续用旧的，不会打断。
+- 端口被**别的程序**占了：直接报错并告诉你是哪个进程，**不会换端口、也不会去结束它**。换一个端口或关掉它即可。
+- 从旧版本升级：旧版的服务是嵌在 MCP 进程里的，不认识新的转发方式，会报「请完全退出并重新打开 Cursor」——重启一次 Cursor 即可。
+
+```bash
+cursor-mcp-chat status          # 看后台服务在不在、端口、等待中的对话数
+cursor-mcp-chat stop            # 关掉后台服务（有对话在等回复时会拒绝，加 --force 强制）
+```
 
 ## 数据位置
 
 npm 安装版把对话记录、排队指令、钩子路由都存在 **`~/.cursor-mcp-chat`**（Windows：`%USERPROFILE%\.cursor-mcp-chat`），升级和卸载包都不会丢。可用 `MCP_FEEDBACK_DATA_DIR` 改位置。
+
+## 设置与 Cursor 额度
+
+左下角「设置」可以选择跟随系统、浅色或深色，也可以开启或关闭标签页声音通知。颜色模式与通知设置会记在当前浏览器中。
+
+用本机的 `http://localhost:18053` 打开反馈页，在「设置」的 Cursor 账号区点「添加 Token」，粘贴 Cursor 登录后的 `WorkosCursorSessionToken` Cookie 值，验证成功后会自动保存。Cookie 可以在 Cursor 后台的浏览器开发者工具中找到（Application → Cookies → cursor.com）。
+
+额度卡片按套餐计费周期显示已用、剩余次数和重置日期。没有请求次数上限的套餐按 Cursor 返回的用量百分比显示。点击卡片打开「Cursor 用量」弹窗：顶部是套餐额度面板（已用 / 总额、剩余、重置日期和进度条，用掉 80% 变黄、95% 变红）；下面可切换今天 / 本周 / 本月（中国时间）查看 Token 总消耗和逐条明细，滚动到底会继续加载。
+
+账号设置和用量接口仅接受本机网页访问。Token 保存在项目的数据目录中，只由后端发往 `cursor.com`。在设置中可以替换或移除。
 
 ## 环境变量
 
@@ -106,9 +128,8 @@ npm 安装版把对话记录、排队指令、钩子路由都存在 **`~/.cursor
 | 变量 | 默认 | 说明 |
 | --- | --- | --- |
 | `MCP_TRANSPORT_MODE` | `stdio` | `stdio`：Cursor 拉起子进程（`setup` 写入）；`http`：独立进程，在 `/mcp` 暴露 Streamable HTTP，`mcp.json` 用 `url` 连接 |
-| `MCP_WEB_PORT` | `18053` | 聊天页端口 |
-| `MCP_FORCE_PORT` | `false` | `true`：只用 `MCP_WEB_PORT`，被占用且没开 `MCP_KILL_PORT_PROCESS` 就启动失败；`false`：被占用时按上一节的规则处理 |
-| `MCP_KILL_PORT_PROCESS` / `MCP_CLEANUP_PORT_ON_START` | `false` / `true` | 仅 `MCP_FORCE_PORT=true` 时生效：是否强杀占用端口的进程 / 启动前是否先清理该端口 |
+| `MCP_WEB_PORT` | `18053` | 聊天页端口（固定，被别的程序占用时报错，不会换端口） |
+| `MCP_DAEMON_IDLE_MINUTES` | `10` | 后台服务在没有对话等回复、没有聊天页打开时，空闲多久自动退出；`0` = 常驻 |
 | `MCP_SERVER_HOST` / `MCP_SERVER_BASE_URL` | `127.0.0.1` / 自动 | 监听地址（默认只有本机能访问；设成 `0.0.0.0` 等非本机地址即对外开放，**聊天页没有登录保护**）/ 反代时的对外地址（设置后同样视为对外开放） |
 | `MCP_DIALOG_TIMEOUT` | `60000` | 会话超时（秒，10 ~ 60000；实际不会低于熔断线，见 `MCP_FUSE_IDLE_SECONDS`） |
 | `MCP_MAX_WAIT_SECONDS` / `MCP_MIN_WAIT_SECONDS` | `1200` / 等于上限 | `wait_feedback` 单次最长 / 最短挂起秒数（上限 3300） |
@@ -126,7 +147,10 @@ npm 安装版把对话记录、排队指令、钩子路由都存在 **`~/.cursor
 ```bash
 cursor-mcp-chat                 # 启动（默认命令，Cursor 就是这样拉起的）
 cursor-mcp-chat setup           # 接入 Cursor（见上）
-cursor-mcp-chat start --web     # 只启动网页，不启动 MCP
+cursor-mcp-chat start --web     # 只启动网页（常驻后台服务，不启动 MCP）
+cursor-mcp-chat daemon          # 前台运行后台服务（一般不用手动运行，MCP 会自动拉起）
+cursor-mcp-chat status          # 后台服务状态
+cursor-mcp-chat stop            # 关闭后台服务（--force 强制）
 cursor-mcp-chat health          # 检查配置
 cursor-mcp-chat config          # 显示当前配置
 cursor-mcp-chat metrics         # 性能指标

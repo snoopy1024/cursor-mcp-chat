@@ -15,7 +15,10 @@ import { logger } from './utils/logger.js';
 import { MCPServer } from './server/mcp-server.js';
 import { APP_NAME, DEFAULT_WEB_PORT, MCPError } from './types/index.js';
 import { SetupError, runSetup } from './setup/run-setup.js';
-import { VERSION } from './index.js';
+import { VERSION } from './version.js';
+import { defaultIdleExitMs, runDaemon } from './daemon/run-daemon.js';
+import { ensureDaemon } from './daemon/launcher.js';
+import { printDaemonStatus, stopDaemon } from './daemon/cli-commands.js';
 
 // 在最开始检测MCP模式并设置日志级别
 // 改进的MCP模式检测：检查多个条件
@@ -76,20 +79,16 @@ async function startMCPServer(options: {
       console.log('');
     }
     
-    // 创建并启动MCP服务器
-    const server = new MCPServer(config);
-    
     if (options.web) {
-      // 仅Web模式
+      // 仅Web模式：在前台运行聊天页后台服务（和自动拉起的后台是同一个东西，只是不会空闲退出）
       logger.info('启动Web模式...');
-      await server.startWebOnly();
-    } else {
-      // 完整MCP模式
-      logger.info('启动MCP服务器...');
-      await server.start();
+      if (!(await runDaemon(config, { idleExitMs: 0 }))) process.exit(0);
+      return;
     }
-    
-    // 注意：优雅关闭处理已在WebServer中实现，这里不需要重复处理
+
+    // 完整MCP模式：本进程不监听端口，聊天页由后台服务持有，第一次用到时自动拉起
+    logger.info('启动MCP服务器...');
+    await new MCPServer(config).start();
     
   } catch (error) {
     if (error instanceof MCPError) {
@@ -168,6 +167,59 @@ program
     }
   });
 
+// 聊天页后台服务：聊天页端口的唯一持有者。一般不用手动运行——MCP 进程第一次用到时会自动拉起它
+program
+  .command('daemon')
+  .description('运行聊天页后台服务（唯一占用聊天页端口的进程；MCP 进程需要时会自动拉起，不用手动运行）')
+  .option('-p, --port <number>', '聊天页端口', (v) => parseInt(v, 10))
+  .option('--idle-minutes <number>', '空闲多少分钟后自动退出（0 = 常驻；默认 10，或用 MCP_DAEMON_IDLE_MINUTES）', (v) => parseFloat(v))
+  .action(async (options: { port?: number; idleMinutes?: number }) => {
+    try {
+      const config = getConfig();
+      if (options.port) config.webPort = options.port;
+      // 后台的输出已经被重定向到数据目录里的 daemon.log
+      logger.setLevel(config.logLevel as any);
+      logger.disableColors();
+      const idleExitMs = options.idleMinutes !== undefined && options.idleMinutes >= 0
+        ? Math.floor(options.idleMinutes * 60_000)
+        : defaultIdleExitMs();
+      // false = 端口上已经有一个后台服务在跑（并发拉起时输了），本进程无事可做
+      if (!(await runDaemon(config, { idleExitMs }))) process.exit(0);
+    } catch (error) {
+      if (error instanceof MCPError) {
+        logger.error(`后台服务启动失败 [${error.code}]: ${error.message}`);
+      } else {
+        logger.error('后台服务启动失败:', error);
+      }
+      process.exit(1);
+    }
+  });
+
+program
+  .command('status')
+  .description('查看聊天页后台服务的状态')
+  .action(async () => {
+    try {
+      await printDaemonStatus(getConfig());
+    } catch (error) {
+      console.error('查询失败:', (error as Error).message);
+      process.exit(1);
+    }
+  });
+
+program
+  .command('stop')
+  .description('关闭聊天页后台服务（有对话在等回复时会拒绝；下次 AI 用到聊天页时会自动重新拉起）')
+  .option('--force', '即使有对话正在等回复也关闭（这些对话会中断）')
+  .action(async (options: { force?: boolean }) => {
+    try {
+      if (!(await stopDaemon(getConfig(), options.force === true))) process.exit(1);
+    } catch (error) {
+      console.error('关闭失败:', (error as Error).message);
+      process.exit(1);
+    }
+  });
+
 // 性能监控命令
 program
   .command('metrics')
@@ -180,34 +232,15 @@ program
       const config = getConfig();
       logger.setLevel('error'); // 减少日志输出
 
-      logger.info('🔍 获取性能监控指标...');
+      // 指标在后台服务里：没有就拉起
+      const { port } = await ensureDaemon(config);
 
-      // 创建MCP服务器实例
-      const server = new MCPServer(config);
-
-      // 启动Web服务器
-      await server.startWebOnly();
-
-      // 等待服务器完全启动
-      await new Promise(resolve => setTimeout(resolve, 1000));
-
-      try {
-        const response = await fetch(`http://127.0.0.1:${server.getStatus().webPort}/api/metrics`);
-        const metrics = await response.json();
-
-        if (options.format === 'json') {
-          console.log(JSON.stringify(metrics, null, 2));
-        } else {
-          const reportResponse = await fetch(`http://127.0.0.1:${server.getStatus().webPort}/api/performance-report`);
-          const report = await reportResponse.text();
-          console.log(report);
-        }
-
-      } catch (error) {
-        logger.error('获取性能指标失败:', error);
+      if (options.format === 'json') {
+        const metrics = await (await fetch(`http://127.0.0.1:${port}/api/metrics`)).json();
+        console.log(JSON.stringify(metrics, null, 2));
+      } else {
+        console.log(await (await fetch(`http://127.0.0.1:${port}/api/performance-report`)).text());
       }
-
-      await server.stop();
 
     } catch (error) {
       logger.error('性能监控失败:', error);
@@ -269,14 +302,8 @@ program
 
       logger.info('开始测试collect_feedback工具函数...');
 
-      // 创建MCP服务器实例
-      const server = new MCPServer(config);
-
-      // 启动Web服务器
-      await server.startWebOnly();
-
-      // 等待服务器完全启动
-      await new Promise(resolve => setTimeout(resolve, 1000));
+      // 聊天页在后台服务里：没有就拉起（和 AI 实际用到的是同一个）
+      const { port } = await ensureDaemon(config);
 
       // 创建测试会话
       logger.info('创建测试会话...');
@@ -288,7 +315,7 @@ program
       };
 
       try {
-        const response = await fetch(`http://127.0.0.1:${server.getStatus().webPort}/api/test-session`, {
+        const response = await fetch(`http://127.0.0.1:${port}/api/test-session`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json'
@@ -321,9 +348,7 @@ program
       } catch (error) {
         logger.error('创建测试会话时出错:', error);
       }
-
-      // 保持进程运行
-      process.stdin.resume();
+      // 后台服务是独立进程，会话在它那里等着，本命令不用一直挂着
 
     } catch (error) {
       logger.error('测试失败:', error);

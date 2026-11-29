@@ -12,8 +12,31 @@ async function request(url, opts) {
 const enc = encodeURIComponent;
 const READ_TIMEOUT_MS = 10000;
 const readOptions = () => ({ signal: AbortSignal.timeout?.(READ_TIMEOUT_MS) });
+export const cursorUsageRestartHint = '请在 Cursor 中重启 MCP 服务，然后刷新此页。';
+const cursorUsageRequest = (path, opts = {}) =>
+  request(`/api/cursor-usage/${path}`, {
+    ...opts,
+    headers: { 'X-Feedback-Client': 'cursor-usage', ...opts.headers },
+    cache: 'no-store',
+  }).catch(error => {
+    if (error.status === 404) error.message = cursorUsageRestartHint;
+    throw error;
+  });
 
 export const api = {
+  cursorUsage: {
+    settings: () => cursorUsageRequest('settings'),
+    save: (token) => cursorUsageRequest('settings', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token }),
+    }),
+    remove: () => cursorUsageRequest('settings', { method: 'DELETE' }),
+    summary: (fresh = false) => cursorUsageRequest(`summary${fresh ? '?fresh=1' : ''}`),
+    /** 第一页不用带 end；翻页时带上第一页返回的 end，保证各页是同一个时间范围。fresh：绕过服务端缓存 */
+    events: ({ range, page = 1, end, fresh = false }) => cursorUsageRequest(
+      `events?range=${range}&page=${page}${end == null ? '' : `&end=${end}`}${fresh ? '&fresh=1' : ''}`),
+  },
   // 读列表 / 读消息带超时：服务卡住时别让页面一直停在“加载中…”，超时当作连不上，改读本机缓存（见 offline-cache.js）
   threads: () => request('/api/threads', readOptions()).then((d) => d.threads),
   messages: (id) => request(`/api/threads/${enc(id)}/messages`, readOptions()).then((d) => d.messages),

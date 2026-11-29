@@ -11,7 +11,6 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { APP_NAME, MCPError } from '../types/index.js';
 import { logger } from '../utils/logger.js';
-import { PortManager } from '../utils/port-manager.js';
 import { ImageProcessor } from '../utils/image-processor.js';
 import { performanceMonitor } from '../utils/performance-monitor.js';
 import { SessionStorage } from '../utils/session-storage.js';
@@ -19,7 +18,7 @@ import { PendingInstructionStore } from '../utils/pending-instruction-store.js';
 import { MAX_IMAGES_PER_MESSAGE } from '../utils/limits.js';
 import { buildQueuedFeedbackText, loadImageData } from '../utils/pending-images.js';
 import { waitUntil } from '../utils/wait-until.js';
-import { VERSION } from '../index.js';
+import { VERSION } from '../version.js';
 import { HubService } from './hub/hub-service.js';
 import { ConsumedWatcher } from './hub/consumed-watcher.js';
 import { ThreadSyncWatcher } from './hub/thread-sync-watcher.js';
@@ -30,6 +29,7 @@ import { HEARTBEAT_MS, Liveness } from './hub/liveness.js';
 import { ActivityWriter, loadActivity } from './hub/activity-store.js';
 import { registerThreadRoutes } from './routes/threads.js';
 import { registerPathRoutes } from './routes/paths.js';
+import { registerCursorUsageRoutes } from './routes/cursor-usage.js';
 import { createLocalGuard, resolveBindHost } from './local-guard.js';
 import { FUSE_IDLE_MS, MAX_WAIT_SECONDS, MIN_SESSION_TIMEOUT_SECONDS, MIN_WAIT_SECONDS } from './wait-limits.js';
 /**
@@ -42,7 +42,8 @@ export class WebServer {
     config;
     port = 0;
     isServerRunning = false;
-    portManager;
+    /** 附加在 GET /api/version 回答里的信息（后台服务在这里声明自己的身份，见 daemon/run-daemon.ts） */
+    instanceInfo = {};
     guard;
     imageProcessor;
     sessionStorage;
@@ -79,7 +80,6 @@ export class WebServer {
     }
     constructor(config) {
         this.config = config;
-        this.portManager = new PortManager(resolveBindHost(config));
         this.guard = createLocalGuard(config);
         this.imageProcessor = new ImageProcessor({
             maxFileSize: config.maxFileSize,
@@ -265,12 +265,14 @@ export class WebServer {
         registerThreadRoutes(this.app, this.hub, (threadId) => this.markHumanActivity(threadId), (images) => this.imageProcessor.processImages(images), (threadId) => this.deliverQueuedToWaiting(threadId));
         // 文件 / 文件夹路径附件：核对路径、弹系统选择框（只允许本机调用）
         registerPathRoutes(this.app);
+        registerCursorUsageRoutes(this.app);
         // 版本信息API
         this.app.get('/api/version', (req, res) => {
             res.json({
                 app: APP_NAME,
                 version: VERSION,
-                timestamp: new Date().toISOString()
+                timestamp: new Date().toISOString(),
+                ...this.instanceInfo
             });
         });
         // 健康检查路由
@@ -330,6 +332,23 @@ export class WebServer {
     attachMcpTransport(handler) {
         this.mcpHttpHandler = handler;
         logger.info('MCP HTTP /mcp 路由已注入');
+    }
+    /** 往网页服务上挂额外的路由（后台服务用它挂内部接口）。在 start() 之前调用 */
+    mountRoutes(register) {
+        register(this.app);
+    }
+    /** 声明这个实例的身份：会出现在 GET /api/version 的回答里，别的进程靠它认出「这是后台服务」 */
+    setInstanceInfo(info) {
+        this.instanceInfo = { ...info };
+    }
+    /** 现在有多少会话在等 AI 的用户回复、多少个聊天页开着（后台据此决定能不能被换掉 / 能不能退出） */
+    getActivity() {
+        let waitingSessions = 0;
+        for (const session of this.sessionStorage.getAllSessions().values()) {
+            if ((session.status ?? 'waiting') === 'waiting')
+                waitingSessions++;
+        }
+        return { waitingSessions, pageClients: this.io?.engine?.clientsCount ?? 0 };
     }
     /**
      * 设置Socket.IO事件处理
@@ -563,10 +582,10 @@ export class WebServer {
     }
     /**
      * AI 调 check_pending_instructions：取走属于它这个对话的排队指令（FIFO）。
-     * title 是它汇报时用的标题；没传就按本进程汇报过的对话。别的对话的指令留着，不替别人取。
+     * title 是它汇报时用的标题；没传就按这个窗口（clientKey）汇报过的对话。别的对话的指令留着，不替别人取。
      */
-    takePendingInstructions(title) {
-        const taken = PendingInstructionStore.consumeFor(this.hub.pendingScope(title));
+    takePendingInstructions(title, clientKey) {
+        const taken = PendingInstructionStore.consumeFor(this.hub.pendingScope(title, clientKey));
         if (taken.length)
             this.onInstructionsConsumed(taken);
         return taken;
@@ -670,7 +689,8 @@ export class WebServer {
                 title: opts.title,
                 standby,
                 conversationId: opts.conversationId,
-                chatName: opts.chatName
+                chatName: opts.chatName,
+                clientKey: opts.clientKey
             }).id;
         }
         catch (error) {
@@ -904,23 +924,9 @@ export class WebServer {
             return;
         }
         try {
-            // 根据配置选择端口策略
-            if (this.config.forcePort) {
-                // 强制端口模式
-                logger.info(`强制端口模式: 尝试使用端口 ${this.config.webPort}`);
-                // 根据配置决定是否清理端口
-                if (this.config.cleanupPortOnStart) {
-                    logger.info(`启动时端口清理已启用，清理端口 ${this.config.webPort}`);
-                    await this.portManager.cleanupPort(this.config.webPort);
-                }
-                this.port = await this.portManager.forcePort(this.config.webPort, this.config.killProcessOnPortConflict || false);
-            }
-            else {
-                // 智能端口模式：使用新的冲突解决方案
-                logger.info(`智能端口模式: 尝试使用端口 ${this.config.webPort}`);
-                this.port = await this.portManager.resolvePortConflict(this.config.webPort);
-            }
-            // 启动服务器前再次确认端口可用
+            // 端口是固定的：配置里是几就用几（0 = 让系统分配，只给测试用）。
+            // 被占用就直接报错，既不换端口也不去动占着它的进程——聊天页只能有这一个地址。
+            this.port = this.config.webPort;
             const bindHost = resolveBindHost(this.config);
             logger.info(`准备在 ${bindHost}:${this.port} 启动服务器...`);
             if (!this.guard.enabled) {
@@ -947,7 +953,14 @@ export class WebServer {
                     resolve();
                 };
                 // 端口被占等监听错误：马上报出来，别等 10 秒超时
-                const onError = (error) => onListen(error);
+                const onError = (error) => {
+                    if (error.code === 'EADDRINUSE') {
+                        onListen(new MCPError(`端口 ${this.port} 已被占用`, 'PORT_OCCUPIED', { port: this.port, host: bindHost }));
+                    }
+                    else {
+                        onListen(error);
+                    }
+                };
                 this.server.once('error', onError);
                 this.server.listen(this.port, bindHost, () => {
                     this.server.off('error', onError);
@@ -961,20 +974,15 @@ export class WebServer {
             this.cursorRunWatcher.start();
             // 根据配置显示不同的启动信息
             const serverUrl = `http://localhost:${this.port}`;
-            if (this.config.forcePort) {
-                logger.info(`Web服务器启动成功 (强制端口): ${serverUrl}`);
-            }
-            else {
-                logger.info(`Web服务器启动成功: ${serverUrl}`);
-            }
-            if (this.config.useFixedUrl) {
-                logger.info(`固定URL模式已启用，访问地址: ${serverUrl}`);
-            }
+            logger.info(`Web服务器启动成功: ${serverUrl}`);
             // 发送MCP日志通知，包含端口和URL信息
             logger.mcpServerStarted(this.port, serverUrl);
         }
         catch (error) {
             logger.error('Web服务器启动失败:', error);
+            // 端口被占用这类「说得清原因」的错误原样抛出，调用方要靠错误码分辨
+            if (error instanceof MCPError)
+                throw error;
             throw new MCPError('Failed to start web server', 'WEB_SERVER_START_ERROR', error);
         }
     }
@@ -1065,15 +1073,6 @@ export class WebServer {
             });
             this.isServerRunning = false;
             logger.info(`Web服务器已停止 (端口: ${currentPort})`);
-            // 等待端口完全释放
-            logger.info(`等待端口 ${currentPort} 完全释放...`);
-            try {
-                await this.portManager.waitForPortRelease(currentPort, 3000);
-                logger.info(`端口 ${currentPort} 已完全释放`);
-            }
-            catch (error) {
-                logger.warn(`端口 ${currentPort} 释放超时，但服务器已停止`);
-            }
         }
         catch (error) {
             logger.error('停止Web服务器时出错:', error);

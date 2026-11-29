@@ -93,11 +93,11 @@
 
 .tl-foot {
   padding: 8px 18px 12px;
-  display: flex; align-items: center; gap: 4px;
-  font-size: 13px; color: var(--text-dim);
 }
-.tl-sound {
-  display: inline-flex; align-items: center; gap: 8px;
-  background: none; border: none; padding: 6px 8px; border-radius: 8px; color: var(--text-dim); font-size: 13px;
+.tl-settings {
+  display: flex; align-items: center; gap: 9px;
+  width: 100%; padding: 7px 10px;
+  background: none; border: none; border-radius: 8px; color: var(--text-dim); font-size: 13px;
 }
-.tl-sound:hover { background: var(--hover); color: var(--text); }
+.tl-settings:hover { background: var(--hover); color: var(--text); }
+.tl-settings:focus-visible { outline: 2px solid var(--info); outline-offset: 2px; }

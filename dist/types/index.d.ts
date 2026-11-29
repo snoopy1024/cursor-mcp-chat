@@ -15,10 +15,6 @@ export interface Config {
     logLevel: string;
     serverHost?: string | undefined;
     serverBaseUrl?: string | undefined;
-    forcePort?: boolean | undefined;
-    killProcessOnPortConflict?: boolean | undefined;
-    useFixedUrl?: boolean | undefined;
-    cleanupPortOnStart?: boolean | undefined;
 }
 export interface FeedbackData {
     text?: string;

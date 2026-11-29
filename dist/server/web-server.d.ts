@@ -1,6 +1,7 @@
 /**
  * cursor-mcp-chat - Web服务器实现
  */
+import express from 'express';
 import { IncomingMessage, ServerResponse } from 'http';
 import { Config, FeedbackSessionSnapshot } from '../types/index.js';
 import { PendingInstruction } from '../utils/pending-instruction-store.js';
@@ -16,7 +17,8 @@ export declare class WebServer {
     private config;
     private port;
     private isServerRunning;
-    private portManager;
+    /** 附加在 GET /api/version 回答里的信息（后台服务在这里声明自己的身份，见 daemon/run-daemon.ts） */
+    private instanceInfo;
     private guard;
     private imageProcessor;
     private sessionStorage;
@@ -56,6 +58,15 @@ export declare class WebServer {
      * 注入 MCP HTTP transport handler（由 mcp-server.ts 在启动 HTTP 模式时调用）
      */
     attachMcpTransport(handler: McpHttpHandler): void;
+    /** 往网页服务上挂额外的路由（后台服务用它挂内部接口）。在 start() 之前调用 */
+    mountRoutes(register: (app: express.Application) => void): void;
+    /** 声明这个实例的身份：会出现在 GET /api/version 的回答里，别的进程靠它认出「这是后台服务」 */
+    setInstanceInfo(info: Record<string, unknown>): void;
+    /** 现在有多少会话在等 AI 的用户回复、多少个聊天页开着（后台据此决定能不能被换掉 / 能不能退出） */
+    getActivity(): {
+        waitingSessions: number;
+        pageClients: number;
+    };
     /**
      * 设置Socket.IO事件处理
      */
@@ -86,9 +97,9 @@ export declare class WebServer {
     private onInstructionsConsumed;
     /**
      * AI 调 check_pending_instructions：取走属于它这个对话的排队指令（FIFO）。
-     * title 是它汇报时用的标题；没传就按本进程汇报过的对话。别的对话的指令留着，不替别人取。
+     * title 是它汇报时用的标题；没传就按这个窗口（clientKey）汇报过的对话。别的对话的指令留着，不替别人取。
      */
-    takePendingInstructions(title?: string): PendingInstruction[];
+    takePendingInstructions(title?: string, clientKey?: string): PendingInstruction[];
     /**
      * 排队指令来得太晚：页面发出它的时候对话还在“执行中”，到服务端时 AI 已经汇报、正卡在 wait_feedback 里等了
      * （点 ↑ 的同时 AI 汇报了，或者图片还在上传的时候 AI 汇报了）。
@@ -110,6 +121,7 @@ export declare class WebServer {
         openPage?: boolean;
         conversationId?: string;
         chatName?: string;
+        clientKey?: string;
     }): Promise<FeedbackSessionSnapshot>;
     /**
      * 最多阻塞 waitSeconds 秒（不超过 MAX_WAIT_SECONDS）；调用方负责在阻塞期间发 progress 心跳。

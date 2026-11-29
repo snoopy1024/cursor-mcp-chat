@@ -1,0 +1,5 @@
+/**
+ * 这一份代码的「构建标识」：版本号 + 本文件的修改时间。
+ * 重新 build / 升级之后它会变，MCP 进程据此发现后台还是旧代码，在没人等回复时换成新的。
+ */
+export declare function currentBuildId(): string;

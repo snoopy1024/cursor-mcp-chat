@@ -18,20 +18,43 @@ export const MAX_TITLE_LENGTH = 60;
 /** 指令取走多久之内算“刚刚”：对账只隔 1.5 秒，留足余量；更久的是页面没开时的旧账，补记时不再改对话状态 */
 const RECENT_CONSUME_MS = 30_000;
 const NO_CLOCK = { deadlineOf: () => undefined, touch: () => undefined };
+/** 最多记住多少个窗口（clientKey）的使用记录：后台长期运行，窗口来来去去，别无限增长 */
+const MAX_TRACKED_CLIENTS = 50;
 export class HubService {
     emit;
     processKey;
     clock;
-    /** 本进程最近使用的线程：AI 续等（work_summary 为 "."）且没带标题时归到它 */
-    lastThreadId;
+    /** 每个窗口最近使用的线程：AI 续等（work_summary 为 "."）且没带标题时归到它 */
+    lastThreadByClient = new Map();
     /** 每个线程上一次推给页面的“指纹”：用来发现钩子 / 别的进程改了状态 */
     pushed = new Map();
-    /** 本进程汇报过的线程：AI 没说自己是哪个对话时，就当它是这些对话之一（见 pendingScope） */
-    served = new Set();
+    /** 每个窗口汇报过的线程：AI 没说自己是哪个对话时，就当它是这个窗口里的这些对话之一（见 pendingScope） */
+    servedByClient = new Map();
+    /**
+     * @param processKey 默认的窗口标识：网页服务就嵌在 MCP 进程里时就是这个进程；
+     *                   由后台服务统一接待多个窗口时，每个请求自己带 clientKey
+     */
     constructor(emit, processKey, clock = NO_CLOCK) {
         this.emit = emit;
         this.processKey = processKey;
         this.clock = clock;
+    }
+    /** 记下「这个窗口汇报过这个线程」；窗口太多时丢掉最久没用的 */
+    noteServed(clientKey, threadId) {
+        this.lastThreadByClient.set(clientKey, threadId);
+        let served = this.servedByClient.get(clientKey);
+        if (!served) {
+            served = new Set();
+            this.servedByClient.set(clientKey, served);
+        }
+        served.add(threadId);
+        if (this.servedByClient.size > MAX_TRACKED_CLIENTS) {
+            const oldest = this.servedByClient.keys().next().value;
+            if (oldest !== undefined && oldest !== clientKey) {
+                this.servedByClient.delete(oldest);
+                this.lastThreadByClient.delete(oldest);
+            }
+        }
     }
     /** 等你回复的线程附上熔断时刻和存活状态，页面据此显示剩余 mm:ss / 禁用发送 */
     view(meta) {
@@ -94,6 +117,8 @@ export class HubService {
     attachSession(p) {
         const title = p.title?.trim();
         const chatName = p.chatName?.trim();
+        const client = p.clientKey || this.processKey;
+        const lastThreadId = this.lastThreadByClient.get(client);
         let thread;
         if (p.conversationId) {
             // 知道是哪个 Cursor 对话：严格按对话归并；同名 title 的另一个对话不会被混进来
@@ -104,11 +129,11 @@ export class HubService {
         else if (title) {
             thread = ThreadStore.findByTitle(title);
         }
-        else if (p.standby && this.lastThreadId) {
-            thread = ThreadStore.get(this.lastThreadId);
+        else if (p.standby && lastThreadId) {
+            thread = ThreadStore.get(lastThreadId);
         }
         else {
-            thread = ThreadStore.findByProcessKey(this.processKey);
+            thread = ThreadStore.findByProcessKey(client);
         }
         if (!thread) {
             thread = ThreadStore.create({
@@ -116,11 +141,10 @@ export class HubService {
                 titleSource: chatName ? 'cursor' : title ? 'ai' : 'auto',
                 aiTitle: title,
                 conversationId: p.conversationId,
-                processKey: this.processKey,
+                processKey: client,
             });
         }
-        this.lastThreadId = thread.id;
-        this.served.add(thread.id);
+        this.noteServed(client, thread.id);
         // 续等不产生新的 AI 气泡，除非这是线程里的第一条消息
         if (!p.standby || !ThreadStore.lastMessage(thread.id)) {
             const text = p.standby ? '（AI 正在等待你的回复）' : p.workSummary;
@@ -241,15 +265,16 @@ export class HubService {
     /**
      * AI 主动取排队指令（check_pending_instructions）时，属于哪些对话：
      *   传了 title（和 collect_feedback 用的同一个）→ 就是那一个对话；
-     *   没传 → 本进程汇报过的对话。找不到就是空：宁可这次不取，也不替别的对话的 AI 取走。
+     *   没传 → 这个窗口汇报过的对话。找不到就是空：宁可这次不取，也不替别的对话的 AI 取走。
      */
-    pendingScope(title) {
+    pendingScope(title, clientKey) {
         const key = title?.trim();
         if (key) {
             const thread = ThreadStore.findByTitle(key);
             return thread ? [thread.id] : [];
         }
-        return [...this.served].filter((id) => ThreadStore.get(id));
+        const served = this.servedByClient.get(clientKey || this.processKey);
+        return served ? [...served].filter((id) => ThreadStore.get(id)) : [];
     }
     /**
      * AI 取走了排队指令：把对应气泡标记为“已送达”（页面上“排队中…”随之消失，和普通消息一样），对话回到“AI 执行中”。
@@ -363,7 +388,11 @@ export class HubService {
     removeThread(threadId) {
         const ok = ThreadStore.remove(threadId);
         if (ok) {
-            this.served.delete(threadId);
+            for (const served of this.servedByClient.values())
+                served.delete(threadId);
+            for (const [client, last] of this.lastThreadByClient)
+                if (last === threadId)
+                    this.lastThreadByClient.delete(client);
             PendingInstructionStore.dropForThread(threadId); // 它没取走的指令不能留着，以后会被别的对话的 AI 当成自己的活
             this.emit('hub:thread_removed', { id: threadId });
         }
