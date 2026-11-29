@@ -12,8 +12,8 @@
 }
 .cp-box:focus-within { border-color: var(--text-faint); box-shadow: 0 2px 16px rgba(0, 0, 0, 0.1); }
 .cp-box.is-queue { border-style: dashed; }
-/* Cursor 那边没人在收：整个输入框变灰，不可操作 */
-.cp-box.is-offline { background: var(--hover); box-shadow: none; opacity: 0.7; }
+/* Cursor 那边没人在收：输入框变灰、发送按钮置灰；但仍能输入和删除（里面已有内容时不能被锁死），文字别淡到看不清 */
+.cp-box.is-offline { background: var(--hover); box-shadow: none; }
 .cp-box.is-offline .cp-ta::placeholder { color: var(--text-dim); }
 /* 提示语在窄屏会折成两行，给够高度别被截掉 */
 @media (max-width: 640px) { .cp-box.is-offline .cp-ta { min-height: 56px; } }

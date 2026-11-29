@@ -10,10 +10,13 @@ async function request(url, opts) {
 }
 
 const enc = encodeURIComponent;
+const READ_TIMEOUT_MS = 10000;
+const readOptions = () => ({ signal: AbortSignal.timeout?.(READ_TIMEOUT_MS) });
 
 export const api = {
-  threads: () => request('/api/threads').then((d) => d.threads),
-  messages: (id) => request(`/api/threads/${enc(id)}/messages`).then((d) => d.messages),
+  // 读列表 / 读消息带超时：服务卡住时别让页面一直停在“加载中…”，超时当作连不上，改读本机缓存（见 offline-cache.js）
+  threads: () => request('/api/threads', readOptions()).then((d) => d.threads),
+  messages: (id) => request(`/api/threads/${enc(id)}/messages`, readOptions()).then((d) => d.messages),
   remove: (id) => request(`/api/threads/${enc(id)}`, { method: 'DELETE' }),
   /** 改标题，返回更新后的线程信息 */
   rename: (id, title) =>

@@ -8,6 +8,7 @@ import { Config } from '../types/index.js';
 export declare class MCPServer {
     private mcpServer;
     private webServer;
+    private webServerLoading;
     private config;
     private isRunning;
     private isMcpRunning;
@@ -40,6 +41,8 @@ export declare class MCPServer {
      * stdio 模式发给默认实例；HTTP 模式广播给所有活跃会话
      */
     private sendLogNotification;
+    /** 加载（只创建对象，不启动监听）网页服务；多次调用拿到的是同一个 */
+    private loadWebServer;
     private ensureWebServer;
     private getFeedbackUrlFromSnapshot;
     private formatFeedbackSessionResult;

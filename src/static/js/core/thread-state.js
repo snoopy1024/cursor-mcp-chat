@@ -37,6 +37,21 @@ export function composerMode(thread) {
 }
 
 /**
+ * 输入框此刻能做什么（比 composerMode 多看一样：页面有没有连上服务）：
+ *   typing   能不能输入 / 删除文字。只有“没选对话”时不能；其余任何时候都能——
+ *            否则输入框里已经有内容（草稿、撤回回来的指令）时，断线 / 对话停了就删不掉了
+ *   sending  能不能发送、排队、添加附件：要有对话、Cursor 那边有人在收、页面还连着服务
+ *   reason   不能发送的原因：none 没选对话 / offline Cursor 没人在收 / disconnected 页面没连上服务；能发是 null
+ */
+export function composerAccess(thread, connected = true) {
+  const mode = composerMode(thread);
+  if (mode === 'none') return { typing: false, sending: false, reason: 'none' };
+  if (mode === 'offline') return { typing: true, sending: false, reason: 'offline' };
+  if (!connected) return { typing: true, sending: false, reason: 'disconnected' };
+  return { typing: true, sending: true, reason: null };
+}
+
+/**
  * 聊天页右上角「结束对话」按钮的文案；AI 不在等你回复时没有这个按钮（返回空字符串）。
  *   57:40 结束对话   倒计时从这次汇报弹出页面开始，回复发出后取消、下次汇报重新开始；到点后服务端会自动结束
  */
@@ -53,12 +68,12 @@ export function autoEndNote(thread, now = Date.now()) {
 }
 
 /** 输入框的 placeholder。倒计时不在这里，在右上角的结束按钮里（见 endButtonLabel） */
-export function composerPlaceholder(thread) {
+export function composerPlaceholder(thread, connected = true) {
   switch (composerMode(thread)) {
     case 'reply':
-      return '继续回复Cursor';
     case 'queue':
-      return 'Cursor 执行中，可先写下需求排队，执行完后自动发送';
+      if (!connected) return '与服务的连接已中断，重连后才能发送；可以先写下内容';
+      return composerMode(thread) === 'reply' ? '继续回复Cursor' : 'Cursor 执行中，可先写下需求排队，执行完后自动发送';
     case 'offline': // 已结束 / AI 已停止：不再单独放横幅，提示直接写在输入框里
       return '网页端对话已结束，如要继续对话，请在Cursor此对话里发消息重新触发';
     default:

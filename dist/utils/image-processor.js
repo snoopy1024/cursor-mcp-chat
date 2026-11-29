@@ -2,9 +2,20 @@
  * cursor-mcp-chat - 图片处理工具
  * 使用 Jimp 库进行图片处理和优化
  */
-import Jimp from 'jimp';
 import { MCPError } from '../types/index.js';
 import { logger } from './logger.js';
+import { readImageHeader } from './image-header.js';
+import { compressWithJimp, readInfoWithJimp } from './image-codec.js';
+import { ImageDecodeError, isImageWorkerAvailable, runInImageWorker } from './image-job.js';
+let jimpPromise;
+/** Jimp 只在真要解码 / 缩放图片时才加载（启动时不付这份内存和时间） */
+function loadJimp() {
+    jimpPromise ??= import('jimp').then((m) => (m.default ?? m));
+    return jimpPromise;
+}
+/** 超过这个像素数的图片不处理：解码要 4 字节/像素，再多一张图就能吃掉几百 MB 内存（约 6300×6300） */
+const MAX_PIXELS = 40_000_000;
+const stripDataUrlPrefix = (data) => data.replace(/^data:image\/[^;]+;base64,/, '');
 /**
  * 支持的图片格式
  */
@@ -16,10 +27,15 @@ export class ImageProcessor {
     maxFileSize;
     maxWidth;
     maxHeight;
+    /** 大图解码放到一次性的工作进程里做（编译后的 dist 才有工作进程文件；测试可以传 useWorker: false 强制走主进程） */
+    useWorker;
+    workerFile;
     constructor(options = {}) {
         this.maxFileSize = options.maxFileSize || 10 * 1024 * 1024; // 10MB
         this.maxWidth = options.maxWidth || 2048;
         this.maxHeight = options.maxHeight || 2048;
+        this.workerFile = options.workerFile;
+        this.useWorker = options.useWorker ?? isImageWorkerAvailable(this.workerFile);
     }
     /**
      * 验证图片格式
@@ -49,25 +65,17 @@ export class ImageProcessor {
         return size > 0 && size <= this.maxFileSize;
     }
     /**
-     * 从Base64数据中提取图片信息
+     * 看一眼这张图的格式和尺寸。
+     * PNG / JPEG / GIF 只读文件头（不解码，顺便确认没被截断）；认不出来才用 Jimp 完整解码（同时也是损坏检查）。
      */
-    async getImageInfoFromBase64(base64Data) {
+    async inspect(buffer) {
+        const header = readImageHeader(buffer);
+        if (header) {
+            return { format: header.format, width: header.width, height: header.height, size: buffer.length, hasAlpha: header.hasAlpha };
+        }
         try {
-            // 移除Base64前缀
-            const base64Content = base64Data.replace(/^data:image\/[^;]+;base64,/, '');
-            const buffer = Buffer.from(base64Content, 'base64');
-            // 使用 Jimp 读取图片信息
-            const image = await Jimp.read(buffer);
-            // 从 MIME 类型推断格式
-            const mimeType = image.getMIME();
-            const format = mimeType.split('/')[1] || 'unknown';
-            return {
-                format: format,
-                width: image.getWidth(),
-                height: image.getHeight(),
-                size: buffer.length,
-                hasAlpha: image.hasAlpha()
-            };
+            const info = await this.decode(buffer, { kind: 'info' });
+            return { ...info, size: buffer.length };
         }
         catch (error) {
             logger.error('获取图片信息失败:', error);
@@ -75,59 +83,49 @@ export class ImageProcessor {
         }
     }
     /**
-     * 压缩图片
+     * 从Base64数据中提取图片信息
      */
-    async compressImage(base64Data, options = {}) {
+    async getImageInfoFromBase64(base64Data) {
+        return this.inspect(Buffer.from(stripDataUrlPrefix(base64Data), 'base64'));
+    }
+    async decode(buffer, job) {
+        if (this.useWorker) {
+            try {
+                return await runInImageWorker(buffer, job, this.workerFile);
+            }
+            catch (error) {
+                if (error instanceof ImageDecodeError)
+                    throw new Error(error.message);
+                logger.warn('图片处理进程不可用，改在主进程处理:', error);
+            }
+        }
+        const Jimp = await loadJimp();
+        return job.kind === 'info' ? readInfoWithJimp(Jimp, buffer) : compressWithJimp(Jimp, buffer, job);
+    }
+    /** 解码一次、缩放、编码一次：缩放后的图直接返回字节，不再回头解码 */
+    async compressBuffer(buffer, options = {}) {
         try {
-            const base64Content = base64Data.replace(/^data:image\/[^;]+;base64,/, '');
-            const buffer = Buffer.from(base64Content, 'base64');
-            const { maxWidth = this.maxWidth, maxHeight = this.maxHeight, quality = 85, format = 'jpeg' } = options;
-            // 使用 Jimp 读取图片
-            let image = await Jimp.read(buffer);
-            // 调整尺寸
-            const originalWidth = image.getWidth();
-            const originalHeight = image.getHeight();
-            if (originalWidth > maxWidth || originalHeight > maxHeight) {
-                // 计算缩放比例，保持宽高比
-                const widthRatio = maxWidth / originalWidth;
-                const heightRatio = maxHeight / originalHeight;
-                const ratio = Math.min(widthRatio, heightRatio);
-                const newWidth = Math.floor(originalWidth * ratio);
-                const newHeight = Math.floor(originalHeight * ratio);
-                image = image.resize(newWidth, newHeight);
-            }
-            // 设置质量
-            image = image.quality(quality);
-            // 转换格式和获取buffer
-            let outputBuffer;
-            let mimeType;
-            switch (format) {
-                case 'jpeg':
-                    outputBuffer = await image.getBufferAsync(Jimp.MIME_JPEG);
-                    mimeType = Jimp.MIME_JPEG;
-                    break;
-                case 'png':
-                    outputBuffer = await image.getBufferAsync(Jimp.MIME_PNG);
-                    mimeType = Jimp.MIME_PNG;
-                    break;
-                case 'webp':
-                    // Jimp 可能不支持 WebP，降级到 JPEG
-                    outputBuffer = await image.getBufferAsync(Jimp.MIME_JPEG);
-                    mimeType = Jimp.MIME_JPEG;
-                    break;
-                default:
-                    outputBuffer = await image.getBufferAsync(Jimp.MIME_JPEG);
-                    mimeType = Jimp.MIME_JPEG;
-            }
-            // 转换回Base64
-            const compressedBase64 = `data:${mimeType};base64,${outputBuffer.toString('base64')}`;
-            logger.debug(`图片压缩完成: ${buffer.length} -> ${outputBuffer.length} bytes`);
-            return compressedBase64;
+            const result = await this.decode(buffer, {
+                kind: 'compress',
+                maxWidth: options.maxWidth ?? this.maxWidth,
+                maxHeight: options.maxHeight ?? this.maxHeight,
+                quality: options.quality ?? 85,
+                format: options.format ?? 'jpeg'
+            });
+            logger.debug(`图片压缩完成: ${buffer.length} -> ${result.buffer.length} bytes`);
+            return result;
         }
         catch (error) {
             logger.error('图片压缩失败:', error);
             throw new MCPError('Failed to compress image', 'IMAGE_COMPRESSION_ERROR', error);
         }
+    }
+    /**
+     * 压缩图片
+     */
+    async compressImage(base64Data, options = {}) {
+        const { buffer, mime } = await this.compressBuffer(Buffer.from(stripDataUrlPrefix(base64Data), 'base64'), options);
+        return `data:${mime};base64,${buffer.toString('base64')}`;
     }
     /**
      * 验证和处理图片数据
@@ -146,25 +144,35 @@ export class ImageProcessor {
             if (!this.validateImageSize(imageData.size)) {
                 throw new MCPError(`Image size ${imageData.size} exceeds limit ${this.maxFileSize}`, 'IMAGE_TOO_LARGE');
             }
-            // 获取图片详细信息
-            const info = await this.getImageInfoFromBase64(imageData.data);
-            // 检查图片尺寸
-            if (info.width > this.maxWidth || info.height > this.maxHeight) {
-                logger.info(`图片尺寸过大 (${info.width}x${info.height})，正在压缩...`);
-                const compressedData = await this.compressImage(imageData.data, {
-                    maxWidth: this.maxWidth,
-                    maxHeight: this.maxHeight,
-                    quality: 85
-                });
-                const compressedInfo = await this.getImageInfoFromBase64(compressedData);
-                return {
-                    ...imageData,
-                    data: compressedData,
-                    size: compressedInfo.size,
-                    type: `image/${compressedInfo.format}`
-                };
+            // 获取图片详细信息（只读文件头，不解码）
+            const buffer = Buffer.from(stripDataUrlPrefix(imageData.data), 'base64');
+            // 上面验的是调用方自己报的 size；这里再按真实字节数验一遍，报小数字蒙混不过去
+            if (buffer.length === 0) {
+                throw new MCPError('Invalid image data: empty', 'INVALID_IMAGE_DATA');
             }
-            return imageData;
+            if (!this.validateImageSize(buffer.length)) {
+                throw new MCPError(`Image size ${buffer.length} exceeds limit ${this.maxFileSize}`, 'IMAGE_TOO_LARGE');
+            }
+            const info = await this.inspect(buffer);
+            if (info.width * info.height > MAX_PIXELS) {
+                throw new MCPError(`Image dimensions ${info.width}x${info.height} too large to process`, 'IMAGE_TOO_LARGE');
+            }
+            // 尺寸在限制内：原样放行，不用解码
+            if (info.width <= this.maxWidth && info.height <= this.maxHeight) {
+                return imageData;
+            }
+            logger.info(`图片尺寸过大 (${info.width}x${info.height})，正在压缩...`);
+            const compressed = await this.compressBuffer(buffer, {
+                maxWidth: this.maxWidth,
+                maxHeight: this.maxHeight,
+                quality: 85
+            });
+            return {
+                ...imageData,
+                data: `data:${compressed.mime};base64,${compressed.buffer.toString('base64')}`,
+                size: compressed.buffer.length,
+                type: compressed.mime
+            };
         }
         catch (error) {
             if (error instanceof MCPError) {

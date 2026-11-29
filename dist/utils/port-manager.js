@@ -10,13 +10,26 @@ import { processManager } from './process-manager.js';
  * 端口管理器
  */
 export class PortManager {
+    bindHost;
     PORT_RANGE_START = DEFAULT_WEB_PORT;
     PORT_RANGE_END = DEFAULT_WEB_PORT + 19;
     MAX_RETRIES = 20;
+    /** @param bindHost 服务实际要监听的地址（默认只听本机），探测端口时也用同一个地址 */
+    constructor(bindHost = '127.0.0.1') {
+        this.bindHost = bindHost;
+    }
     /**
      * 检查端口是否可用（增强版本）
      */
     async isPortAvailable(port) {
+        // 服务只听 127.0.0.1，别的程序可能占着同端口的“所有地址”（0.0.0.0）：两个地址都探一遍，哪边被占都算不可用
+        // （macOS 上，只探其中一个会漏掉另一种占用）
+        if (!(await this.probe(port, this.bindHost)))
+            return false;
+        return this.bindHost === '0.0.0.0' ? true : this.probe(port, undefined);
+    }
+    /** 试着在 host（不传 = 所有地址）上监听一下这个端口，监听得上就是空的 */
+    probe(port, host) {
         return new Promise((resolve) => {
             const server = createServer();
             let resolved = false;
@@ -29,7 +42,7 @@ export class PortManager {
                     });
                 }
             }, 1000);
-            server.listen(port, () => {
+            const onListening = () => {
                 if (!resolved) {
                     resolved = true;
                     clearTimeout(timeout);
@@ -38,8 +51,8 @@ export class PortManager {
                         resolve(true);
                     });
                 }
-            });
-            server.on('error', (err) => {
+            };
+            server.on('error', () => {
                 if (!resolved) {
                     resolved = true;
                     clearTimeout(timeout);
@@ -47,6 +60,10 @@ export class PortManager {
                     resolve(false);
                 }
             });
+            if (host)
+                server.listen(port, host, onListening);
+            else
+                server.listen(port, onListening);
         });
     }
     /**

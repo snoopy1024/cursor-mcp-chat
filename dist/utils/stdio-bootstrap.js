@@ -15,9 +15,13 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 const isStdioMcp = process.env['MCP_TRANSPORT_MODE'] === 'stdio';
-// 诊断日志文件 —— 写到 temp，拿进程 pid 区分
+// 诊断日志：默认关闭。开着的话每条发往 stdout 的消息（含 AI 收到的回复内容）都会同步追加进临时目录的文件，
+// 而且按进程号命名、从不清理——日常使用没必要。排查传输问题时设 MCP_STDIO_DIAG=1 再开。
+const DIAG_ENABLED = process.env['MCP_STDIO_DIAG'] === '1' || process.env['MCP_STDIO_DIAG_ALIVE'] === '1';
 const __diagLogPath = path.join(os.tmpdir(), `mcp-stdio-diag-${process.pid}.log`);
 function diagLog(...args) {
+    if (!DIAG_ENABLED)
+        return;
     try {
         const line = `[${new Date().toISOString()}] ` +
             args.map(a => (typeof a === 'object' ? JSON.stringify(a) : String(a))).join(' ') +
@@ -27,6 +31,28 @@ function diagLog(...args) {
     catch {
         /* ignore */
     }
+}
+/** 这段输出是不是 JSON-RPC（第一个非空白字符是 { 或 [）：只看开头几个字节，不复制整段内容（回复里可能带几 MB 的图片） */
+function looksLikeJson(chunk) {
+    if (typeof chunk === 'string') {
+        for (let i = 0; i < chunk.length; i++) {
+            const c = chunk.charCodeAt(i);
+            if (c === 0x20 || c === 0x09 || c === 0x0a || c === 0x0d)
+                continue;
+            return c === 0x7b || c === 0x5b;
+        }
+        return false;
+    }
+    if (chunk instanceof Uint8Array) {
+        for (let i = 0; i < chunk.length; i++) {
+            const c = chunk[i];
+            if (c === 0x20 || c === 0x09 || c === 0x0a || c === 0x0d)
+                continue;
+            return c === 0x7b || c === 0x5b;
+        }
+        return false;
+    }
+    return looksLikeJson(String(chunk));
 }
 if (isStdioMcp) {
     diagLog('=== stdio-bootstrap active, pid=' + process.pid + ' ===');
@@ -46,16 +72,12 @@ if (isStdioMcp) {
     const origStdoutWrite = process.stdout.write.bind(process.stdout);
     process.stdout.write = ((chunk, ...rest) => {
         try {
-            const str = typeof chunk === 'string'
-                ? chunk
-                : Buffer.isBuffer(chunk)
-                    ? chunk.toString('utf8')
-                    : String(chunk);
-            const trimmed = str.trimStart();
-            // 记录所有发往 stdout 的内容（最多 500 字符）
-            diagLog('[stdout->]', trimmed.slice(0, 500));
+            if (DIAG_ENABLED) {
+                const str = typeof chunk === 'string' ? chunk : Buffer.isBuffer(chunk) ? chunk.toString('utf8') : String(chunk);
+                diagLog('[stdout->]', str.trimStart().slice(0, 500));
+            }
             // 只有以 { 或 [ 开头的才是 MCP JSON-RPC，其他一律扔 stderr
-            if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+            if (looksLikeJson(chunk)) {
                 return origStdoutWrite(chunk, ...rest);
             }
             else {
@@ -69,8 +91,14 @@ if (isStdioMcp) {
     });
     // 监听所有的进程事件
     process.on('exit', code => diagLog(`[process.exit] code=${code}`));
-    process.on('uncaughtException', e => diagLog('[uncaughtException]', e.message, e.stack));
-    process.on('unhandledRejection', (r) => diagLog('[unhandledRejection]', r?.message || String(r)));
+    process.on('uncaughtException', e => {
+        process.stderr.write(`[uncaughtException] ${e.stack || e.message}\n`);
+        diagLog('[uncaughtException]', e.message, e.stack);
+    });
+    process.on('unhandledRejection', (r) => {
+        process.stderr.write(`[unhandledRejection] ${r?.stack || r?.message || String(r)}\n`);
+        diagLog('[unhandledRejection]', r?.message || String(r));
+    });
     process.on('SIGTERM', () => diagLog('[SIGTERM]'));
     process.on('SIGINT', () => diagLog('[SIGINT]'));
     process.stdin.on('end', () => diagLog('[stdin END]'));

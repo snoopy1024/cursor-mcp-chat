@@ -2,6 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import {
+  NODE_MEMORY_FLAG,
   SERVER_KEY,
   mergeHooksConfig,
   mergeMcpConfig,
@@ -24,7 +25,7 @@ describe('setup：mcp.json 合并', () => {
     expect(out.theme).toBe(1);
     expect(out.mcpServers[SERVER_KEY]).toEqual({
       command: '/usr/local/bin/node',
-      args: [path.join(target.packageRoot, 'dist', 'cli.js')],
+      args: [NODE_MEMORY_FLAG, path.join(target.packageRoot, 'dist', 'cli.js')],
       timeout: 3600000,
       env: { MCP_TRANSPORT_MODE: 'stdio' }
     });

@@ -15,7 +15,9 @@ export const store = createStore({
   threads: [],        // 线程元信息数组
   activeId: null,     // 当前打开的线程
   messages: {},       // threadId -> 消息数组（已加载的）
+  messageErrors: {},  // threadId -> 这个对话的消息没加载出来的原因（服务连不上、本机也没缓存）
   connected: false,   // Socket 是否在线
+  linkKnown: false,   // 已经知道连没连上了（第一次连接有结果之前别急着提示“连接中断”）
   sidebarOpen: false, // 移动端侧栏
   soundOn: localStorage.getItem(SOUND_KEY) !== '0',
   seen: loadSeen(),   // threadId -> 已读到的时间戳

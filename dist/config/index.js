@@ -47,7 +47,8 @@ export function createDefaultConfig() {
     return {
         webPort: getEnvNumber('MCP_WEB_PORT', DEFAULT_WEB_PORT),
         dialogTimeout: getEnvNumber('MCP_DIALOG_TIMEOUT', 60000),
-        corsOrigin: getEnvVar('MCP_CORS_ORIGIN', '*'),
+        // 留空 = 只认本机页面（见 server/local-guard.ts）；显式写 '*' 或来源列表才放开
+        corsOrigin: getEnvVar('MCP_CORS_ORIGIN', ''),
         maxFileSize: getEnvNumber('MCP_MAX_FILE_SIZE', 10485760), // 10MB
         logLevel: getEnvVar('LOG_LEVEL', 'info'),
         // 新增：服务器主机配置
@@ -97,10 +98,10 @@ export function displayConfig(config) {
     console.log('cursor-mcp-chat Configuration:');
     console.log(`  Web Port: ${config.webPort}`);
     console.log(`  Dialog Timeout: ${config.dialogTimeout}s`);
-    console.log(`  CORS Origin: ${config.corsOrigin}`);
+    console.log(`  CORS Origin: ${config.corsOrigin || '仅本机页面'}`);
     console.log(`  Max File Size: ${(config.maxFileSize / 1024 / 1024).toFixed(1)}MB`);
     console.log(`  Log Level: ${config.logLevel}`);
-    console.log(`  Server Host: ${config.serverHost || '自动检测'}`);
+    console.log(`  Server Host: ${config.serverHost || '127.0.0.1（仅本机）'}`);
     console.log(`  Server Base URL: ${config.serverBaseUrl || '自动生成'}`);
     console.log(`  Force Port: ${config.forcePort ? 'enabled' : 'disabled'}`);
     console.log(`  Kill Port Process: ${config.killProcessOnPortConflict ? 'enabled' : 'disabled'}`);

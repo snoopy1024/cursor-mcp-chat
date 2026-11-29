@@ -1,7 +1,8 @@
 // Markdown 渲染：marked 解析 -> DOMPurify 过滤（防 XSS）-> highlight.js 高亮 -> 代码块加复制按钮
+// highlight.js 体积最大（129KB）：第一次遇到带语言的代码块才加载，没有代码块的对话不用下载
 import { h, copyText } from './utils.js';
 
-const { marked, DOMPurify, hljs } = window;
+const { marked, DOMPurify } = window;
 
 marked.use({ gfm: true, breaks: true });
 
@@ -12,16 +13,37 @@ DOMPurify.addHook('afterSanitizeAttributes', (node) => {
   }
 });
 
+let hljsLoading;
+
+/** 按需加载 highlight.js；加载失败返回 undefined（代码块保持纯文本） */
+function loadHighlighter() {
+  if (window.hljs) return Promise.resolve(window.hljs);
+  hljsLoading ??= new Promise((resolve) => {
+    const script = document.createElement('script');
+    script.src = '/vendor/highlight.min.js';
+    script.onload = () => resolve(window.hljs);
+    script.onerror = () => resolve(undefined);
+    document.head.append(script);
+  });
+  return hljsLoading;
+}
+
+function highlight(hljs, code, lang) {
+  if (!hljs || !hljs.getLanguage(lang)) return;
+  try {
+    hljs.highlightElement(code);
+  } catch {
+    // 高亮失败就保持纯文本
+  }
+}
+
 function enhanceCodeBlocks(root) {
   root.querySelectorAll('pre > code').forEach((code) => {
     const pre = code.parentElement;
     const lang = (/language-([\w+-]+)/.exec(code.className) || [])[1] || '';
-    if (lang && hljs.getLanguage(lang)) {
-      try {
-        hljs.highlightElement(code);
-      } catch {
-        // 高亮失败就保持纯文本
-      }
+    if (lang) {
+      if (window.hljs) highlight(window.hljs, code, lang);
+      else void loadHighlighter().then((hljs) => highlight(hljs, code, lang));
     }
     const copy = h('button', { type: 'button', text: '复制' });
     copy.addEventListener('click', async () => {

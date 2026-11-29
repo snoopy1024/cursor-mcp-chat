@@ -5,13 +5,18 @@
  * 端口管理器
  */
 export declare class PortManager {
+    private readonly bindHost;
     private readonly PORT_RANGE_START;
     private readonly PORT_RANGE_END;
     private readonly MAX_RETRIES;
+    /** @param bindHost 服务实际要监听的地址（默认只听本机），探测端口时也用同一个地址 */
+    constructor(bindHost?: string);
     /**
      * 检查端口是否可用（增强版本）
      */
     isPortAvailable(port: number): Promise<boolean>;
+    /** 试着在 host（不传 = 所有地址）上监听一下这个端口，监听得上就是空的 */
+    private probe;
     /**
      * 深度检查端口是否真正可用（包括进程检测）
      */

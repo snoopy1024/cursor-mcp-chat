@@ -3,8 +3,8 @@
 // AI 在等你 -> 直接回复（placeholder「继续回复Cursor」；倒计时和「结束对话」按钮在聊天页右上角，见 end-chat.js）；
 // AI 工作中 -> 发送按钮变成「排队」：Enter 放进上方的“排队区”，AI 下次汇报时自动作为回复发出（见 auto-send.js）；
 //              想让 AI 马上收到，点卡片的 ↑（⌘/Ctrl+Enter 也行）：AI 调用下一个工具时就会收到
-// Cursor 那边已经没人在收（对话结束 / 被中止 / 被关闭）-> 发送按钮置灰，提示回 Cursor 发消息；
-//              AI 重新来等时自动恢复
+// Cursor 那边已经没人在收（对话结束 / 被中止 / 被关闭），或页面和服务断开了 -> 发送按钮置灰，提示原因；
+//              输入框照常能输入、能删除（里面已有内容时不能被锁死），AI 重新来等 / 重新连上时发送自动恢复
 // 直接发出的消息会先在聊天里显示“发送中”气泡，服务端确认后变成正式消息，失败则标红并可重试（见 core/outbox.js）
 import { store, activeThread } from '../core/state.js';
 import { bus } from '../core/bus.js';
@@ -13,7 +13,7 @@ import { outbox } from '../core/outbox.js';
 import { staged } from '../core/staged.js';
 import { urlToImageData } from '../core/image-data.js';
 import { MAX_IMAGES } from '../core/limits.js';
-import { composerMode, composerPlaceholder } from '../core/thread-state.js';
+import { composerAccess, composerMode, composerPlaceholder } from '../core/thread-state.js';
 import { icon } from '../core/icons.js';
 import { h } from '../core/utils.js';
 import { MAX_MESSAGE_CHARS, baseName, fromFileUri, joinPaths, parsePathText, splitPaths } from '../core/path-refs.js';
@@ -29,6 +29,7 @@ const END_TEXT = '好的，本次对话到此结束，谢谢。请不要再调�
 const ACK_TIMEOUT_MS = 20000; // 回复发出后这么久还没收到服务端确认，就当发送失败
 const NO_CONNECTION = '连接中断，请等待重连后重试';
 const OFFLINE_FAIL = 'AI 已不在等你，请回到 Cursor 发一条消息后再重试';
+const OFFLINE_TIP = '对话已停止，请回到 Cursor 发消息';
 const NO_PATH_HINT = '网页拿不到拖进来的文件的本地路径，没法直接添加。请点 + 选择文件 / 文件夹，或把路径粘贴进输入框';
 const canSend = (m) => m === 'reply' || m === 'queue';
 
@@ -79,31 +80,37 @@ export function mountComposer(root, ctx) {
   // none 没选对话 / offline Cursor 那边没人在收 / reply AI 在等你 / queue AI 在工作，先排队
   const modeOf = composerMode;
   const mode = () => modeOf(activeThread());
+  // 此刻能不能发：有对话、Cursor 那边有人在收、页面连着服务（见 thread-state.js 的 composerAccess）
+  // 页面刚打开、第一次连接还没结果时按“连着”算，免得一打开就闪一下“连接中断”
+  const online = () => store.get('connected') || !store.get('linkKnown');
+  const access = () => composerAccess(activeThread(), online());
 
   function syncPlaceholder() {
-    const text = composerPlaceholder(activeThread());
+    const text = composerPlaceholder(activeThread(), online());
     if (ta.placeholder !== text) ta.placeholder = text;
   }
 
   function sync() {
     const m = mode();
-    const open = canSend(m);
+    const { typing, sending: open, reason } = access();
     const hasContent = !!ta.value.trim() || attachments.count() > 0 || pathRefs.count() > 0;
     boxEl.classList.toggle('is-queue', m === 'queue');
     boxEl.classList.toggle('is-offline', m === 'offline');
-    ta.disabled = !open;
+    ta.disabled = !typing; // 断线 / 对话停了照样能输入、能删：只有没选对话才锁住
     attachBtn.disabled = !open;
     sendBtn.disabled = busy || uploading || !open || !hasContent;
     const sendLabel =
-      m === 'offline'
-        ? '对话已停止，请回到 Cursor 发消息'
-        : uploading
-          ? '上传中…'
-          : busy
-            ? '发送中…'
-            : m === 'queue'
-              ? '排队：Cursor 执行完后自动发送'
-              : '发送';
+      reason === 'offline'
+        ? OFFLINE_TIP
+        : reason === 'disconnected'
+          ? NO_CONNECTION
+          : uploading
+            ? '上传中…'
+            : busy
+              ? '发送中…'
+              : m === 'queue'
+                ? '排队：Cursor 执行完后自动发送'
+                : '发送';
     sendBtn.title = sendLabel;
     sendBtn.setAttribute('aria-label', sendLabel);
     sendBtn.classList.toggle('is-loading', open && (uploading || busy));
@@ -111,11 +118,13 @@ export function mountComposer(root, ctx) {
     const count = attachments.count();
     const imgHint = count ? `图片 ${count}/${MAX_IMAGES}` : `可粘贴/拖拽图片（最多 ${MAX_IMAGES} 张）`;
     hint.textContent =
-      m === 'reply'
-        ? `Enter 发送 · Shift+Enter 换行 · ${imgHint}`
-        : m === 'queue'
-          ? `Enter 排队，Cursor 执行完后自动发送 · ${imgHint}`
-          : '';
+      reason === 'disconnected'
+        ? '连接中断，正在重连… 写下的内容会留在输入框里，连上后再发送'
+        : m === 'reply'
+          ? `Enter 发送 · Shift+Enter 换行 · ${imgHint}`
+          : m === 'queue'
+            ? `Enter 排队，Cursor 执行完后自动发送 · ${imgHint}`
+            : '';
     stagingUi.render();
   }
 
@@ -369,7 +378,13 @@ export function mountComposer(root, ctx) {
   bus.on('reply:lost', (msg) => onReplyError(msg, true)); // 连接断了：发出去的那条不知道有没有到
 
   // 按钮/Enter：AI 在等你 -> 直接回复；AI 工作中 -> 排队（放进排队区，AI 汇报后自动发出）
-  const submit = () => (mode() === 'queue' ? stage() : send());
+  // 发不了时（Cursor 没人在收 / 页面断线）按 Enter 不再毫无反应：说明原因，输入框里的内容原样保留
+  const sendable = () => {
+    const { sending, reason } = access();
+    if (!sending && reason && reason !== 'none') toast(reason === 'offline' ? OFFLINE_TIP : NO_CONNECTION, 'info');
+    return sending;
+  };
+  const submit = () => sendable() && (mode() === 'queue' ? stage() : send());
   sendBtn.addEventListener('click', submit);
 
   // 右上角「结束对话」按钮确认后（见 end-chat.js）：只发那一句固定的话，不带输入框里的内容、也不动输入框。
@@ -377,6 +392,7 @@ export function mountComposer(root, ctx) {
   bus.on('chat:end', () => {
     if (mode() !== 'reply') return toast('AI 已经不在等你回复了，没有可结束的等待', 'error');
     if (busy || uploading) return toast('上一条还在发送，请稍后再试', 'error');
+    if (!store.get('connected')) return toast(NO_CONNECTION, 'error');
     send({ text: END_TEXT, end: true });
   });
 
@@ -388,7 +404,7 @@ export function mountComposer(root, ctx) {
   ta.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
       e.preventDefault();
-      if (e.metaKey || e.ctrlKey) send(); // ⌘/Ctrl+Enter：不经排队区，直接发出（提示文案里不再宣传，快捷键保留）
+      if (e.metaKey || e.ctrlKey) sendable() && send(); // ⌘/Ctrl+Enter：不经排队区，直接发出（提示文案里不再宣传，快捷键保留）
       else submit();
     } else if (e.key === 'ArrowUp' && !ta.value) {
       const prev = lastSent[store.get('activeId')];
@@ -401,6 +417,7 @@ export function mountComposer(root, ctx) {
     }
   });
   ta.addEventListener('paste', (e) => {
+    if (!access().sending) return; // 发不了的时候只当普通文字粘贴，不去建图片 / 路径卡片
     const files = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith('image/'));
     if (files.length) {
       e.preventDefault();
@@ -453,7 +470,7 @@ export function mountComposer(root, ctx) {
     e.preventDefault();
     dragDepth = 0;
     dropOverlay.classList.remove('show');
-    if (!canSend(mode())) return;
+    if (!access().sending) return;
 
     const dropped = [...e.dataTransfer.files];
     const images = dropped.filter((f) => f.type.startsWith('image/'));
@@ -491,6 +508,7 @@ export function mountComposer(root, ctx) {
     loadDraft();
     prevMode = mode();
   });
+  store.on(['connected', 'linkKnown'], sync);
   store.on('threads', () => {
     sync();
     const now = mode();

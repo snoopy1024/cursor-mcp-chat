@@ -20,7 +20,7 @@ describe('配置管理', () => {
       expect(config).toMatchObject({
         webPort: 18053,
         dialogTimeout: 60000,
-        corsOrigin: '*',
+        corsOrigin: '', // 留空 = 只认本机页面
         maxFileSize: 10485760,
         logLevel: 'info'
       });

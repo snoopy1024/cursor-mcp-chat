@@ -30,6 +30,8 @@ import { HEARTBEAT_MS, Liveness } from './hub/liveness.js';
 import { ActivityWriter, loadActivity } from './hub/activity-store.js';
 import { registerThreadRoutes } from './routes/threads.js';
 import { registerPathRoutes } from './routes/paths.js';
+import { createLocalGuard, resolveBindHost } from './local-guard.js';
+import { FUSE_IDLE_MS, MAX_WAIT_SECONDS, MIN_SESSION_TIMEOUT_SECONDS, MIN_WAIT_SECONDS } from './wait-limits.js';
 /**
  * Web服务器类
  */
@@ -41,6 +43,7 @@ export class WebServer {
     port = 0;
     isServerRunning = false;
     portManager;
+    guard;
     imageProcessor;
     sessionStorage;
     mcpHttpHandler = null;
@@ -51,10 +54,8 @@ export class WebServer {
     // 有页面在线时，会话到期会静默续期；单个会话最长续期到这个上限，之后才自动待机。
     // 默认 2 小时：必须比熔断线（1 小时）长，否则页面开着也会在半小时就把 AI 叫醒，对话白白多出一次收尾的机会。
     static HARD_CAP_MS = Math.max(5, Math.floor(Number(process.env['MCP_SESSION_HARD_CAP_SECONDS'])) || 7200) * 1000;
-    // 熔断：每个对话各自计时，而且只有一个起点：Cursor 干完活、新汇报弹出网页的那一刻开始倒计时（默认 1 小时）；
-    // 用户回复并成功发给 Cursor 后倒计时取消（对话进入「AI 工作中」，不再倒计时）；下一次新汇报再重新开始。
-    // 页面上的点击 / 打字 / 移动鼠标都不算，续等（"."）也不算，否则倒计时会被反复拉回 60:00。
-    static FUSE_IDLE_MS = Math.max(5, Math.floor(Number(process.env['MCP_FUSE_IDLE_SECONDS'])) || 3600) * 1000;
+    // 熔断时长（默认 1 小时）：定义在 wait-limits.ts，规则说明也在那里
+    static FUSE_IDLE_MS = FUSE_IDLE_MS;
     // 没有对话线程可以单独计时的会话（线程写入失败、没有标题的续等）退回用这个全局起点。
     // 起点会落盘（见 hub/activity-store.ts）：MCP 进程重启不会把所有对话的倒计时一起拉回 60:00。
     lastHumanActivityAt = Date.now();
@@ -70,19 +71,16 @@ export class WebServer {
     threadSyncWatcher;
     cursorRunWatcher;
     processKey = `${process.pid}-${Date.now().toString(36)}`;
-    // 单次 wait_feedback 最长阻塞秒数，默认 1200（20 分钟）。阻塞期间由 utils/progress-keepalive 每 15 秒发 progress 心跳，
-    // 躲过 Cursor 的 120 秒空闲超时；Cursor 自带代码里单次工具调用的总时长上限是 60 分钟，所以最多放到 3300（55 分钟）。
-    // 一次挂得越久，模型被迫做「继续还是收尾」决定的次数越少。可用 MCP_MAX_WAIT_SECONDS（1~3300）调整。
-    static MAX_WAIT_SECONDS = Math.min(3300, Math.max(1, Math.floor(Number(process.env['MCP_MAX_WAIT_SECONDS'])) || 1200));
-    // AI 传的 wait_seconds 比这个小就抬到这个值（默认等于上限：始终挂满）。设成 1 可以恢复由 AI 自己决定。
-    static MIN_WAIT_SECONDS = Math.min(WebServer.MAX_WAIT_SECONDS, Math.max(1, Math.floor(Number(process.env['MCP_MIN_WAIT_SECONDS'])) || WebServer.MAX_WAIT_SECONDS));
-    // 会话自己的超时下限（秒）：必须比熔断线还长。否则会话在熔断前就到期，AI 会被一条「[待机]」叫醒，白白多一次收尾的机会。
+    // 等待上限：定义在 wait-limits.ts（MCP 服务注册工具时要用，不能为此提前加载整个网页服务）
+    static MAX_WAIT_SECONDS = MAX_WAIT_SECONDS;
+    static MIN_WAIT_SECONDS = MIN_WAIT_SECONDS;
     static get MIN_SESSION_TIMEOUT_SECONDS() {
-        return Math.ceil(WebServer.FUSE_IDLE_MS / 1000) + 60;
+        return MIN_SESSION_TIMEOUT_SECONDS;
     }
     constructor(config) {
         this.config = config;
-        this.portManager = new PortManager();
+        this.portManager = new PortManager(resolveBindHost(config));
+        this.guard = createLocalGuard(config);
         this.imageProcessor = new ImageProcessor({
             maxFileSize: config.maxFileSize,
             maxWidth: 2048,
@@ -96,9 +94,11 @@ export class WebServer {
         // 创建Socket.IO服务器
         this.io = new SocketIOServer(this.server, {
             cors: {
-                origin: config.corsOrigin,
+                origin: this.guard.corsOrigin,
                 methods: ['GET', 'POST']
             },
+            // 握手时再校验一次 Host / Origin（默认只许本机页面，见 local-guard.ts）
+            allowRequest: (req, callback) => this.guard.allowRequest(req, callback),
             // 默认 maxHttpBufferSize 仅 1MB，>1MB 的截图走 websocket 会直接断连（"发不出去"）。
             // 提到 100MB，并放宽 ping 超时，避免大图传输期间被误判离线。
             maxHttpBufferSize: 100 * 1024 * 1024,
@@ -194,6 +194,8 @@ export class WebServer {
      * 设置中间件
      */
     setupMiddleware() {
+        // 只许本机：Host / Origin 不是本机的请求（DNS 重绑定、别的网站的脚本）直接拒绝
+        this.app.use((req, res, next) => this.guard.middleware(req, res, next));
         // 安全中间件
         this.app.use(helmet({
             contentSecurityPolicy: false // 允许内联脚本
@@ -202,7 +204,7 @@ export class WebServer {
         this.app.use(compression());
         // CORS中间件
         this.app.use(cors({
-            origin: this.config.corsOrigin,
+            origin: this.guard.corsOrigin,
             credentials: true
         }));
         // JSON解析中间件
@@ -559,7 +561,6 @@ export class WebServer {
             logger.warn('更新排队指令状态失败:', error);
         }
     }
-    /** 会话已结束时收到聊天页的回复：存为排队指令（图片先存进对话目录，随指令一起排队） */
     /**
      * AI 调 check_pending_instructions：取走属于它这个对话的排队指令（FIFO）。
      * title 是它汇报时用的标题；没传就按本进程汇报过的对话。别的对话的指令留着，不替别人取。
@@ -588,6 +589,7 @@ export class WebServer {
         if (taken.length)
             this.completeSessionWithQueued(sessionId, session, taken);
     }
+    /** 会话已结束时收到聊天页的回复：存为排队指令（图片先存进对话目录，随指令一起排队） */
     async queueAsPending(socket, feedbackData) {
         const text = (feedbackData.text || '').trim();
         const rawImages = feedbackData.images ?? [];
@@ -919,9 +921,12 @@ export class WebServer {
                 this.port = await this.portManager.resolvePortConflict(this.config.webPort);
             }
             // 启动服务器前再次确认端口可用
-            const bindHost = this.config.serverHost;
-            logger.info(`准备在 ${bindHost || '0.0.0.0'}:${this.port} 启动服务器...`);
-            // 启动服务器（指定 MCP_SERVER_HOST 时仅 bind 该地址，未指定保持原行为 bind 0.0.0.0 向后兼容）
+            const bindHost = resolveBindHost(this.config);
+            logger.info(`准备在 ${bindHost}:${this.port} 启动服务器...`);
+            if (!this.guard.enabled) {
+                logger.warn('已对外开放（MCP_SERVER_HOST / MCP_SERVER_BASE_URL）：聊天页没有登录保护，能连到这个端口的人都能看到对话内容并回复 AI');
+            }
+            // 启动服务器：默认只监听 127.0.0.1（只有本机能连）；MCP_SERVER_HOST 可显式指定别的地址
             await new Promise((resolve, reject) => {
                 const timeout = setTimeout(() => {
                     reject(new Error('Server start timeout'));
@@ -941,12 +946,13 @@ export class WebServer {
                     this.port = address.port;
                     resolve();
                 };
-                if (bindHost) {
-                    this.server.listen(this.port, bindHost, onListen);
-                }
-                else {
-                    this.server.listen(this.port, onListen);
-                }
+                // 端口被占等监听错误：马上报出来，别等 10 秒超时
+                const onError = (error) => onListen(error);
+                this.server.once('error', onError);
+                this.server.listen(this.port, bindHost, () => {
+                    this.server.off('error', onError);
+                    onListen();
+                });
             });
             this.isServerRunning = true;
             this.startedAtMs = Date.now();

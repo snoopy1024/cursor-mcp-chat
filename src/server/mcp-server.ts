@@ -4,14 +4,15 @@
 
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import type { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { CallToolResult, TextContent, ImageContent, SetLevelRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { randomUUID } from 'crypto';
 import { IncomingMessage, ServerResponse } from 'http';
 import { APP_NAME, Config, FeedbackData, FeedbackSessionSnapshot, ImageData, MCPError, MCPLogLevel, MCPLogMessage } from '../types/index.js';
 import { logger } from '../utils/logger.js';
-import { WebServer } from './web-server.js';
+import type { WebServer } from './web-server.js';
+import { MAX_WAIT_SECONDS, MIN_SESSION_TIMEOUT_SECONDS, MIN_WAIT_SECONDS } from './wait-limits.js';
 import { buildPendingToolContent } from '../utils/pending-images.js';
 import { ConversationClaims, claimKey } from '../utils/conversation-claims.js';
 import { safeWaitSeconds, startProgressKeepalive } from '../utils/progress-keepalive.js';
@@ -44,7 +45,9 @@ interface HttpSession {
  */
 export class MCPServer {
   private mcpServer: McpServer;
-  private webServer: WebServer;
+  // 网页服务（express / socket.io 等）第一次要用时才加载：只是被 Cursor 拉起、从没调过工具的窗口，不用背这份内存和启动时间
+  private webServer: WebServer | undefined;
+  private webServerLoading: Promise<WebServer> | undefined;
   private config: Config;
   private isRunning = false;
   private isMcpRunning = false;
@@ -60,9 +63,6 @@ export class MCPServer {
 
     // stdio 模式使用的默认实例（HTTP 模式下每个会话有自己的实例）
     this.mcpServer = this.createServerInstance();
-
-    // 创建Web服务器实例
-    this.webServer = new WebServer(config);
 
     // 设置全局日志回调（广播到所有活跃会话）
     this.setupLogging();
@@ -167,7 +167,7 @@ export class MCPServer {
       {
         description:
           'Create a feedback session and return immediately. The result contains session_id. ' +
-          `After this tool returns, call wait_feedback with that session_id (blocks up to ${Math.round(WebServer.MAX_WAIT_SECONDS / 60)} minutes per call, do not pass wait_seconds); ` +
+          `After this tool returns, call wait_feedback with that session_id (blocks up to ${Math.round(MAX_WAIT_SECONDS / 60)} minutes per call, do not pass wait_seconds); ` +
           'call it again while status is waiting, and never write a final answer while the session is still waiting. ' +
           'Do not call collect_feedback repeatedly for the same session. ' +
           'Pass the same short `title` (project or task name) on every call so reports are grouped into one conversation in the chat page. ' +
@@ -190,12 +190,12 @@ export class MCPServer {
       async (args: Record<string, unknown>): Promise<CallToolResult> => {
         const workSummary = this.extractWorkSummary(args);
         // 会话自己的超时必须比熔断线（默认 1 小时）还长：否则会话在熔断前到期，AI 会被「[待机]」叫醒、白白多一次收尾的机会
-        const timeoutSeconds = Math.max(this.config.dialogTimeout, WebServer.MIN_SESSION_TIMEOUT_SECONDS);
-        await this.ensureWebServer();
+        const timeoutSeconds = Math.max(this.config.dialogTimeout, MIN_SESSION_TIMEOUT_SECONDS);
+        const web = await this.ensureWebServer();
         const rawTitle = [args['title'], args['project']].find((v) => typeof v === 'string' && v.trim()) as string | undefined;
         // 钩子在工具执行前认领了“这次调用来自哪个 Cursor 对话”（没装钩子时没有，回退到按 title 归并）
         const claim = ConversationClaims.take(claimKey(args));
-        const session = await this.webServer.createFeedbackSession(workSummary, timeoutSeconds, {
+        const session = await web.createFeedbackSession(workSummary, timeoutSeconds, {
           ...(rawTitle ? { title: rawTitle.trim() } : {}),
           ...(claim ? { conversationId: claim.conversationId, ...(claim.chatName ? { chatName: claim.chatName } : {}) } : {})
         });
@@ -222,27 +222,27 @@ export class MCPServer {
       'wait_feedback',
       {
         description:
-          `Block until the user replies, for up to ${Math.round(WebServer.MAX_WAIT_SECONDS / 60)} minutes per call (keepalive is sent automatically). ` +
+          `Block until the user replies, for up to ${Math.round(MAX_WAIT_SECONDS / 60)} minutes per call (keepalive is sent automatically). ` +
           'Use the session_id returned by collect_feedback. Do NOT pass wait_seconds: the server always waits as long as it safely can. ' +
           'If status is waiting, immediately call wait_feedback again; a waiting result is normal, never write a final answer while waiting.',
         inputSchema: {
           session_id: z.string().min(1).describe('collect_feedback返回的session_id'),
-          wait_seconds: z.number().int().min(1).max(WebServer.MAX_WAIT_SECONDS).optional().describe('不要传：服务端会一次等到安全上限。传了比上限小的值也会被抬到下限')
+          wait_seconds: z.number().int().min(1).max(MAX_WAIT_SECONDS).optional().describe('不要传：服务端会一次等到安全上限。传了比上限小的值也会被抬到下限')
         }
       },
       async (args: Record<string, unknown>, extra): Promise<CallToolResult> => {
         const sessionId = typeof args['session_id'] === 'string' ? args['session_id'] : '';
         // AI 传的 wait_seconds 只是个建议：太短会让模型每隔几十秒就多一次「收尾」的机会，所以抬到下限（默认=上限）
         const requested = resolveWaitSeconds(args['wait_seconds'], {
-          min: WebServer.MIN_WAIT_SECONDS,
-          max: WebServer.MAX_WAIT_SECONDS
+          min: MIN_WAIT_SECONDS,
+          max: MAX_WAIT_SECONDS
         });
         // 客户端没给 progressToken 就没法续命，Cursor 会在 120 秒空闲时掐断，此时自动缩短等待
         const waitSeconds = safeWaitSeconds(extra, requested);
-        await this.ensureWebServer();
+        const web = await this.ensureWebServer();
         const stopKeepalive = startProgressKeepalive(extra, waitSeconds, '等待用户回复中');
         try {
-          const result = await this.webServer.waitForFeedback(sessionId, waitSeconds, extra.signal);
+          const result = await web.waitForFeedback(sessionId, waitSeconds, extra.signal);
           return this.formatFeedbackSessionResult(result, true);
         } finally {
           stopKeepalive();
@@ -262,9 +262,9 @@ export class MCPServer {
       },
       async (args: Record<string, unknown>): Promise<CallToolResult> => {
         const sessionId = typeof args['session_id'] === 'string' ? args['session_id'] : '';
-        await this.ensureWebServer();
-        this.webServer.touchSessionAlive(sessionId);
-        const result = this.webServer.pollFeedback(sessionId);
+        const web = await this.ensureWebServer();
+        web.touchSessionAlive(sessionId);
+        const result = web.pollFeedback(sessionId);
         return this.formatFeedbackSessionResult(result);
       }
     );
@@ -292,7 +292,7 @@ export class MCPServer {
       async (args: Record<string, unknown>): Promise<CallToolResult> => {
         try {
           const rawTitle = [args['title'], args['project']].find((v) => typeof v === 'string' && v.trim()) as string | undefined;
-          const taken = this.webServer.takePendingInstructions(rawTitle);
+          const taken = (await this.loadWebServer()).takePendingInstructions(rawTitle);
           if (!taken.length) {
             return {
               content: [{ type: 'text', text: 'NO_PENDING_INSTRUCTIONS' }],
@@ -360,23 +360,31 @@ export class MCPServer {
     }
   }
 
-  private async ensureWebServer(): Promise<void> {
-    if (!this.webServer.isRunning()) {
-      await this.webServer.start();
+  /** 加载（只创建对象，不启动监听）网页服务；多次调用拿到的是同一个 */
+  private loadWebServer(): Promise<WebServer> {
+    this.webServerLoading ??= import('./web-server.js').then(({ WebServer }) => (this.webServer = new WebServer(this.config)));
+    return this.webServerLoading;
+  }
+
+  private async ensureWebServer(): Promise<WebServer> {
+    const web = await this.loadWebServer();
+    if (!web.isRunning()) {
+      await web.start();
     }
+    return web;
   }
 
   private getFeedbackUrlFromSnapshot(snapshot: FeedbackSessionSnapshot): string {
     return snapshot.feedback_url
       || this.config.serverBaseUrl
-      || `http://${this.config.serverHost || 'localhost'}:${this.webServer.getPort()}`;
+      || `http://${this.config.serverHost || 'localhost'}:${this.webServer?.getPort() ?? this.config.webPort}`;
   }
 
   private formatFeedbackSessionResult(result: FeedbackSessionSnapshot, countWait = false): CallToolResult {
     if (result.status === 'completed' || result.status === 'timed_out') {
       this.waitProgress.delete(result.session_id);
       // 用户的回复这一刻才真正交到 AI 手里：标记「已取走」，stop 钩子靠它判断有没有回复被漏掉
-      if (result.status === 'completed') this.webServer.markReplyDelivered(result.session_id);
+      if (result.status === 'completed') this.webServer?.markReplyDelivered(result.session_id);
       const content = this.formatFeedbackForMCP(result.feedback || []);
       content.unshift({
         type: 'text',
@@ -565,6 +573,17 @@ export class MCPServer {
 
     await this.mcpServer.connect(transport);
 
+    // 网页服务还没加载时，没有人处理退出信号（stdio-bootstrap 挂了监听，默认的“收到就退出”会失效）：
+    // 这里补上，保证空闲进程也能被 Cursor 正常结束。网页服务加载后由它自己的优雅退出接管。
+    const quitWhenIdle = (signal: string): void => {
+      if (this.webServer) return;
+      logger.info(`收到 ${signal} 信号，退出`);
+      process.exit(0);
+    };
+    process.on('SIGINT', () => quitWhenIdle('SIGINT'));
+    process.on('SIGTERM', () => quitWhenIdle('SIGTERM'));
+    if (process.platform === 'win32') process.on('SIGBREAK', () => quitWhenIdle('SIGBREAK'));
+
     // 网页服务改为首次工具调用时才启动（见 ensureWebServer）。
     // Cursor 在 transport 关闭后会隔 5 分钟自动重连，多拉起一个空闲进程（实测 2026-11-27）；
     // 以前它一出生就去抢端口，把正在用的进程挤到备用端口，旧标签页就连到没人认领的空闲进程上。
@@ -584,10 +603,11 @@ export class MCPServer {
    */
   private async startHttpMode(): Promise<void> {
     // 先启动 webServer，因为 /mcp 路由要挂在它上面
-    await this.webServer.start();
+    const web = await this.loadWebServer();
+    await web.start();
 
     // 把 /mcp 路由挂到 webServer 上
-    this.webServer.attachMcpTransport(async (req: IncomingMessage, res: ServerResponse, parsedBody?: unknown) => {
+    web.attachMcpTransport(async (req: IncomingMessage, res: ServerResponse, parsedBody?: unknown) => {
       const body = parsedBody as { method?: string; jsonrpc?: string } | undefined;
       const sessionIdHeader = req.headers['mcp-session-id'] as string | undefined;
 
@@ -650,6 +670,8 @@ export class MCPServer {
       createdAt: Date.now()
     };
 
+    // 只有 http 模式才用得到这个传输层：stdio 模式（Cursor 默认）不加载它
+    const { StreamableHTTPServerTransport } = await import('@modelcontextprotocol/sdk/server/streamableHttp.js');
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: () => randomUUID(),
       onsessioninitialized: (sessionId: string) => {
@@ -735,7 +757,7 @@ export class MCPServer {
       logger.info('正在启动Web模式...');
       
       // 仅启动Web服务器
-      await this.webServer.start();
+      await (await this.loadWebServer()).start();
       
       this.isRunning = true;
       logger.info('Web服务器启动成功');
@@ -821,7 +843,7 @@ export class MCPServer {
       }
 
       // 停止Web服务器
-      await this.webServer.stop();
+      await this.webServer?.stop();
 
       // 关闭MCP服务器
       if (this.mcpServer) {
@@ -851,11 +873,11 @@ export class MCPServer {
     webPort?: number | undefined;
     mcpRunning: boolean;
   } {
-    const webRunning = this.webServer.isRunning();
+    const webRunning = this.webServer?.isRunning() ?? false;
     return {
       running: this.isRunning,
       webRunning,
-      webPort: webRunning ? this.webServer.getPort() : undefined,
+      webPort: webRunning ? this.webServer?.getPort() : undefined,
       mcpRunning: this.isMcpRunning
     };
   }

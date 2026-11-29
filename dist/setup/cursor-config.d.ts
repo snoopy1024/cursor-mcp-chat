@@ -23,6 +23,8 @@ interface HookEntry {
 }
 /** 命令行参数里有空白或 shell 特殊字符就用双引号包起来（sh 和 cmd 都认） */
 export declare function quoteArg(arg: string): string;
+/** 启动 MCP 进程时给 node 的内存参数（见 mergeMcpConfig） */
+export declare const NODE_MEMORY_FLAG = "--max-semi-space-size=1";
 export declare const cliPath: (t: SetupTarget) => string;
 export declare const hookPath: (t: SetupTarget, file: string) => string;
 export declare function buildHookEntries(t: SetupTarget): Array<{

@@ -192,13 +192,13 @@ program
       await new Promise(resolve => setTimeout(resolve, 1000));
 
       try {
-        const response = await fetch(`http://localhost:${server.getStatus().webPort}/api/metrics`);
+        const response = await fetch(`http://127.0.0.1:${server.getStatus().webPort}/api/metrics`);
         const metrics = await response.json();
 
         if (options.format === 'json') {
           console.log(JSON.stringify(metrics, null, 2));
         } else {
-          const reportResponse = await fetch(`http://localhost:${server.getStatus().webPort}/api/performance-report`);
+          const reportResponse = await fetch(`http://127.0.0.1:${server.getStatus().webPort}/api/performance-report`);
           const report = await reportResponse.text();
           console.log(report);
         }
@@ -288,7 +288,7 @@ program
       };
 
       try {
-        const response = await fetch(`http://localhost:${server.getStatus().webPort}/api/test-session`, {
+        const response = await fetch(`http://127.0.0.1:${server.getStatus().webPort}/api/test-session`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json'

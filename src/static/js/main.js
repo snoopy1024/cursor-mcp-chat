@@ -6,6 +6,7 @@ import { mountMessageList } from './widgets/message-list.js';
 import { mountComposer } from './widgets/composer.js';
 import { mountLightbox } from './widgets/lightbox.js';
 import { initNotify } from './widgets/notify.js';
+import { registerOfflineShell } from './core/offline-shell.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -23,3 +24,4 @@ store.on('sidebarOpen', (open) => $('app').classList.toggle('sidebar-open', open
 $('sidebar-backdrop').addEventListener('click', () => store.set({ sidebarOpen: false }));
 
 ctx.init();
+registerOfflineShell();

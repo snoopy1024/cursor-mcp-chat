@@ -79,7 +79,10 @@ export function mountMessageList(root) {
     const id = store.get('activeId');
     if (!id) return showEmpty('MCP-CHAT', '选择左侧的对话，或等待 AI 发来新的汇报。');
     const list = store.get('messages')[id];
-    if (!list) return showEmpty('加载中…', '');
+    if (!list) {
+      const failed = store.get('messageErrors')[id];
+      return failed ? showEmpty('没能加载这个对话', failed) : showEmpty('加载中…', '');
+    }
     if (!list.length) return showEmpty('还没有消息', '');
 
     inner.replaceChildren();

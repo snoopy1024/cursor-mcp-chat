@@ -1,4 +1,4 @@
-import { autoEndNote, composerMode, composerPlaceholder, endButtonLabel } from '../static/js/core/thread-state.js';
+import { autoEndNote, composerAccess, composerMode, composerPlaceholder, endButtonLabel } from '../static/js/core/thread-state.js';
 
 const now = 1_000_000;
 const waiting = { status: 'waiting', alive: true, waitingSessionId: 's1' };
@@ -29,6 +29,42 @@ describe('输入框 placeholder', () => {
     expect(composerMode({ status: 'waiting' })).toBe('queue'); // 还没有存活的等待会话
     expect(composerMode({ status: 'working' })).toBe('queue');
     expect(composerMode({ status: 'ended' })).toBe('offline');
+  });
+});
+
+describe('输入框能做什么：能输入 ≠ 能发送', () => {
+  test('一切正常：能输入、能发送', () => {
+    expect(composerAccess(waiting, true)).toEqual({ typing: true, sending: true, reason: null });
+    expect(composerAccess({ status: 'working' }, true)).toEqual({ typing: true, sending: true, reason: null });
+  });
+
+  test('Cursor 那边没人在收（对话已结束 / AI 已停止）：照样能输入和删除，只是不能发送', () => {
+    const expected = { typing: true, sending: false, reason: 'offline' };
+    expect(composerAccess({ status: 'ended' }, true)).toEqual(expected);
+    expect(composerAccess({ ...waiting, alive: false }, true)).toEqual(expected);
+  });
+
+  test('页面和服务断开：照样能输入和删除，只是不能发送（不会出现删不掉的内容）', () => {
+    expect(composerAccess(waiting, false)).toEqual({ typing: true, sending: false, reason: 'disconnected' });
+    expect(composerAccess({ status: 'working' }, false)).toEqual({ typing: true, sending: false, reason: 'disconnected' });
+  });
+
+  test('对话已结束又断线：原因是对话已停止（回 Cursor 发消息才是出路）', () => {
+    expect(composerAccess({ status: 'ended' }, false).reason).toBe('offline');
+  });
+
+  test('没选对话：什么都不能做；没传连接状态按“已连接”处理', () => {
+    expect(composerAccess(null, true)).toEqual({ typing: false, sending: false, reason: 'none' });
+    expect(composerAccess(waiting)).toEqual({ typing: true, sending: true, reason: null });
+  });
+
+  test('断线时的 placeholder：说明重连后才能发送、可以先写', () => {
+    const tip = '与服务的连接已中断，重连后才能发送；可以先写下内容';
+    expect(composerPlaceholder(waiting, false)).toBe(tip);
+    expect(composerPlaceholder({ status: 'working' }, false)).toBe(tip);
+    // 对话已停止时，原因更重要：仍提示去 Cursor 发消息
+    expect(composerPlaceholder({ status: 'ended' }, false)).toBe('网页端对话已结束，如要继续对话，请在Cursor此对话里发消息重新触发');
+    expect(composerPlaceholder(null, false)).toBe('请先在左侧选择一个对话');
   });
 });
 

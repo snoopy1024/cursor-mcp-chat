@@ -109,7 +109,7 @@ npm 安装版把对话记录、排队指令、钩子路由都存在 **`~/.cursor
 | `MCP_WEB_PORT` | `18053` | 聊天页端口 |
 | `MCP_FORCE_PORT` | `false` | `true`：只用 `MCP_WEB_PORT`，被占用且没开 `MCP_KILL_PORT_PROCESS` 就启动失败；`false`：被占用时按上一节的规则处理 |
 | `MCP_KILL_PORT_PROCESS` / `MCP_CLEANUP_PORT_ON_START` | `false` / `true` | 仅 `MCP_FORCE_PORT=true` 时生效：是否强杀占用端口的进程 / 启动前是否先清理该端口 |
-| `MCP_SERVER_HOST` / `MCP_SERVER_BASE_URL` | 自动 | 远程 / 反代部署时手动指定监听地址 / 对外地址 |
+| `MCP_SERVER_HOST` / `MCP_SERVER_BASE_URL` | `127.0.0.1` / 自动 | 监听地址（默认只有本机能访问；设成 `0.0.0.0` 等非本机地址即对外开放，**聊天页没有登录保护**）/ 反代时的对外地址（设置后同样视为对外开放） |
 | `MCP_DIALOG_TIMEOUT` | `60000` | 会话超时（秒，10 ~ 60000；实际不会低于熔断线，见 `MCP_FUSE_IDLE_SECONDS`） |
 | `MCP_MAX_WAIT_SECONDS` / `MCP_MIN_WAIT_SECONDS` | `1200` / 等于上限 | `wait_feedback` 单次最长 / 最短挂起秒数（上限 3300） |
 | `MCP_SESSION_HARD_CAP_SECONDS` | `7200` | 聊天页在线时，会话静默续期的最长时间 |
@@ -117,7 +117,8 @@ npm 安装版把对话记录、排队指令、钩子路由都存在 **`~/.cursor
 | `MCP_STOP_HOOK_MAX_RESUMES` | `6` | `stop-hook` 单次最多把 AI 叫回来的次数 |
 | `MCP_FEEDBACK_DATA_DIR` | `~/.cursor-mcp-chat` | 数据目录 |
 | `MCP_FEEDBACK_CURSOR_DB` | 自动探测 | 手动指定 Cursor 的 `state.vscdb`（用来读对话标题） |
-| `MCP_CORS_ORIGIN` / `MCP_MAX_FILE_SIZE` / `LOG_LEVEL` | `*` / `10485760` / `info` | CORS、图片大小上限（字节）、日志级别 |
+| `MCP_CORS_ORIGIN` / `MCP_MAX_FILE_SIZE` / `LOG_LEVEL` | 仅本机页面 / `10485760` / `info` | 额外放行的跨域来源（`*` 或逗号分隔的来源）、图片大小上限（字节）、日志级别 |
+| `MCP_STDIO_DIAG` | 关 | 设为 `1` 时把 stdio 通信记进系统临时目录的 `mcp-stdio-diag-<pid>.log`（仅排查传输问题用，内容含回复文字，不会自动清理） |
 | `MCP_HOOK_DEBUG` | 关 | 设为 `1` 时钩子往数据目录写调试日志（永不写 stdout） |
 
 ## 命令行
