@@ -10,7 +10,7 @@ import {
   removeFromHooksConfig,
   removeFromMcpConfig
 } from '../setup/cursor-config.js';
-import { SetupError, isNpxCache, runSetup, stableNodePath } from '../setup/run-setup.js';
+import { SetupError, findPython, isNpxCache, runSetup, stableNodePath } from '../setup/run-setup.js';
 import { buildRule } from '../setup/rule-template.js';
 
 const target = { nodePath: '/usr/local/bin/node', packageRoot: '/g/lib/node_modules/cursor-mcp-chat' };
@@ -102,6 +102,80 @@ describe('setup：hooks.json 合并', () => {
   });
 });
 
+describe('setup：可选钩子（--sound 响铃 / --max-guard 成本拦截）', () => {
+  const py = '/opt/homebrew/bin/python3';
+  const both = { ...target, sound: true, maxGuard: true, pythonPath: py };
+  const root = target.packageRoot;
+  const soundCmd = `/bin/bash ${path.join(root, 'hooks', 'feedback-sound', 'feedback-sound.sh')}`;
+  const guardCmd = (event: string, base = root, python = py) => `${python} -I ${path.join(base, 'hooks', 'max-guard', 'max_guard.py')} ${event}`;
+  const commands = (cfg: any, event: string): string[] => hooksOf(cfg, event).map((e) => e.command);
+  // 别人放在别处的同名脚本：不在我们包的 hooks/<名字>/ 下，绝不能被当成自己的
+  const foreign = { command: 'python3 /me/max_guard.py', timeout: 10 };
+
+  test('默认一个都不装：只有核心钩子', () => {
+    const cfg = mergeHooksConfig(undefined, target);
+    expect(commands(cfg, 'beforeMCPExecution')).toHaveLength(1);
+    expect(cfg.hooks['beforeSubmitPrompt']).toBeUndefined();
+  });
+
+  test('两个都装：beforeMCPExecution 的顺序是 响铃 → 拦截 → 认领对话；提问前也有拦截', () => {
+    const cfg = mergeHooksConfig(undefined, both);
+    const mcp = hooksOf(cfg, 'beforeMCPExecution');
+    expect(mcp).toHaveLength(3);
+    expect(mcp[0]).toEqual({ command: soundCmd, matcher: 'collect_feedback' });
+    expect(mcp[1]).toEqual({ command: guardCmd('beforeMCPExecution'), timeout: 10 });
+    expect(mcp[2].command).toContain('claim-hook.js');
+    expect(hooksOf(cfg, 'beforeSubmitPrompt')).toEqual([{ command: guardCmd('beforeSubmitPrompt'), timeout: 10 }]);
+  });
+
+  test('重复运行不会重复；换了安装位置会把旧路径的条目替换掉', () => {
+    const once = mergeHooksConfig(undefined, both);
+    expect(mergeHooksConfig(once, both)).toEqual(once);
+
+    const moved = mergeHooksConfig(once, { ...both, packageRoot: '/elsewhere/cursor-mcp-chat' });
+    expect(commands(moved, 'beforeMCPExecution')).toHaveLength(3);
+    expect(commands(moved, 'beforeSubmitPrompt')).toHaveLength(1);
+    for (const c of [...commands(moved, 'beforeMCPExecution'), ...commands(moved, 'beforeSubmitPrompt')]) {
+      expect(c).toContain('/elsewhere/cursor-mcp-chat');
+    }
+  });
+
+  test('单纯再跑一遍 setup（比如换了 Node）不会把已装的可选钩子删掉；只带 --sound 也不会碰 MAX 拦截', () => {
+    const installed = mergeHooksConfig(undefined, both);
+
+    const plain = mergeHooksConfig(installed, { ...target, nodePath: '/new/node' });
+    expect(commands(plain, 'beforeMCPExecution')).toEqual([soundCmd, guardCmd('beforeMCPExecution'), expect.stringContaining('/new/node')]);
+    expect(hooksOf(plain, 'beforeSubmitPrompt')).toEqual(hooksOf(installed, 'beforeSubmitPrompt'));
+
+    const soundOnly = mergeHooksConfig(installed, { ...target, sound: true });
+    const mcp = commands(soundOnly, 'beforeMCPExecution');
+    expect(mcp.filter((c) => c === soundCmd)).toHaveLength(1);
+    expect(mcp).toContain(guardCmd('beforeMCPExecution'));
+    expect(commands(soundOnly, 'beforeSubmitPrompt')).toEqual([guardCmd('beforeSubmitPrompt')]);
+  });
+
+  test('别人放在别处的同名脚本不会被当成自己的：保留，也不会被重写或撤销', () => {
+    const cfg = mergeHooksConfig({ hooks: { beforeMCPExecution: [foreign], beforeSubmitPrompt: [foreign] } }, both);
+    expect(hooksOf(cfg, 'beforeMCPExecution')[0]).toEqual(foreign);
+    expect(hooksOf(cfg, 'beforeSubmitPrompt')[0]).toEqual(foreign);
+    expect(removeFromHooksConfig(cfg).hooks).toEqual({ beforeMCPExecution: [foreign], beforeSubmitPrompt: [foreign] });
+  });
+
+  test('撤销：核心钩子和两个可选钩子一起撤掉', () => {
+    expect(removeFromHooksConfig(mergeHooksConfig(undefined, both)).hooks).toEqual({});
+  });
+
+  test('--max-guard 没有 python 路径：直接报错，不写出一条跑不起来的命令', () => {
+    expect(() => mergeHooksConfig(undefined, { ...target, maxGuard: true })).toThrow(/pythonPath/);
+  });
+
+  test('路径里有空格：python 和脚本路径都要加引号', () => {
+    const spaced = { ...target, maxGuard: true, pythonPath: '/Users/a b/bin/python3', packageRoot: '/Users/a b/cursor-mcp-chat' };
+    const script = path.join(spaced.packageRoot, 'hooks', 'max-guard', 'max_guard.py');
+    expect(commands(mergeHooksConfig(undefined, spaced), 'beforeSubmitPrompt')[0]).toBe(`"/Users/a b/bin/python3" -I "${script}" beforeSubmitPrompt`);
+  });
+});
+
 describe('setup：读写文件', () => {
   let tmp: string;
   let pkg: string;
@@ -114,6 +188,11 @@ describe('setup：读写文件', () => {
     for (const f of ['cli.js', 'hooks/claim-hook.js', 'hooks/queued-hook.js', 'hooks/stop-hook.js']) {
       fs.mkdirSync(path.dirname(path.join(pkg, 'dist', f)), { recursive: true });
       fs.writeFileSync(path.join(pkg, 'dist', f), '//');
+    }
+    // 可选钩子的脚本在包根目录的 hooks/ 下，不在 dist/ 里
+    for (const f of ['feedback-sound/feedback-sound.sh', 'feedback-sound/feedback-ding.mp3', 'max-guard/max_guard.py']) {
+      fs.mkdirSync(path.dirname(path.join(pkg, 'hooks', f)), { recursive: true });
+      fs.writeFileSync(path.join(pkg, 'hooks', f), '#');
     }
   });
   afterEach(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -184,6 +263,77 @@ describe('setup：读写文件', () => {
     fs.rmSync(path.join(pkg, 'dist', 'hooks', 'stop-hook.js'));
     expect(() => run()).toThrow(/找不到/);
     expect(fs.existsSync(cursorDir)).toBe(false);
+  });
+
+  const readHooks = () => JSON.parse(fs.readFileSync(path.join(cursorDir, 'hooks.json'), 'utf8')).hooks;
+
+  test('--sound --max-guard：写进 hooks.json；--remove 全部撤掉；单纯再跑 setup 不会丢掉它们', () => {
+    run({ sound: true, maxGuard: true, pythonPath: '/n/python3', platform: 'darwin' });
+    expect(readHooks().beforeMCPExecution).toHaveLength(3);
+    expect(readHooks().beforeSubmitPrompt).toHaveLength(1);
+
+    run();
+    expect(readHooks().beforeMCPExecution).toHaveLength(3);
+    expect(readHooks().beforeSubmitPrompt).toHaveLength(1);
+
+    run({ remove: true });
+    expect(readHooks()).toEqual({});
+  });
+
+  test('--sound 不在 macOS：报错，什么都不写', () => {
+    expect(() => run({ sound: true, platform: 'linux' })).toThrow(/macOS/);
+    expect(fs.existsSync(cursorDir)).toBe(false);
+  });
+
+  test('--sound / --max-guard 缺脚本文件：报错，什么都不写', () => {
+    fs.rmSync(path.join(pkg, 'hooks', 'feedback-sound', 'feedback-ding.mp3'));
+    expect(() => run({ sound: true, platform: 'darwin' })).toThrow(/找不到/);
+    fs.rmSync(path.join(pkg, 'hooks', 'max-guard', 'max_guard.py'));
+    expect(() => run({ maxGuard: true, pythonPath: '/n/python3' })).toThrow(/找不到/);
+    expect(fs.existsSync(cursorDir)).toBe(false);
+  });
+
+  test('--max-guard 在 PATH 里找不到 python3：报错，提示装 Python 3', () => {
+    const saved = process.env['PATH'];
+    process.env['PATH'] = path.join(tmp, 'no-python-here');
+    try {
+      expect(() => run({ maxGuard: true })).toThrow(/Python 3/);
+    } finally {
+      if (saved === undefined) delete process.env['PATH'];
+      else process.env['PATH'] = saved;
+    }
+    expect(fs.existsSync(cursorDir)).toBe(false);
+  });
+});
+
+describe('setup：找 python3（写进钩子的要是绝对路径）', () => {
+  let tmp: string;
+  beforeEach(() => { tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cf-py-')); });
+  afterEach(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+  test('取 PATH 里第一个有 python3 的目录；都没有就返回 undefined', () => {
+    const a = path.join(tmp, 'a');
+    const b = path.join(tmp, 'b');
+    fs.mkdirSync(a);
+    fs.mkdirSync(b);
+    fs.writeFileSync(path.join(b, 'python3'), '');
+    expect(findPython(`${a}:${b}`, 'linux')).toBe(path.join(b, 'python3'));
+    expect(findPython(a, 'linux')).toBeUndefined();
+    expect(findPython('', 'linux')).toBeUndefined();
+  });
+
+  test('目录不算：同名的是文件夹时跳过', () => {
+    fs.mkdirSync(path.join(tmp, 'python3'));
+    expect(findPython(tmp, 'linux')).toBeUndefined();
+  });
+
+  test('Windows：找 python.exe，用分号分隔', () => {
+    const a = path.join(tmp, 'a');
+    const b = path.join(tmp, 'b');
+    fs.mkdirSync(a);
+    fs.mkdirSync(b);
+    fs.writeFileSync(path.join(b, 'python.exe'), '');
+    expect(findPython(`${a};${b}`, 'win32')).toBe(path.join(b, 'python.exe'));
   });
 });
 

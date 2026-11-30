@@ -12,6 +12,12 @@ export interface SetupTarget {
     packageRoot: string;
     /** 聊天页端口；不传就用程序默认值，配置里不写 */
     port?: number;
+    /** 可选钩子：AI 调 collect_feedback 前响一声（hooks/feedback-sound，仅 macOS） */
+    sound?: boolean;
+    /** 可选钩子：Cursor 开着 MAX / 高成本模式时拦截提问和 MCP 调用（hooks/max-guard，需要 Python 3） */
+    maxGuard?: boolean;
+    /** python3 可执行文件的绝对路径；maxGuard 为 true 时必填 */
+    pythonPath?: string;
 }
 type Json = Record<string, any>;
 interface HookEntry {
@@ -27,6 +33,11 @@ export declare function quoteArg(arg: string): string;
 export declare const NODE_MEMORY_FLAG = "--max-semi-space-size=1";
 export declare const cliPath: (t: SetupTarget) => string;
 export declare const hookPath: (t: SetupTarget, file: string) => string;
+/** 可选钩子的脚本在包根目录的 hooks/ 下（不参与编译），每个钩子一个文件夹 */
+export declare const soundDir: (t: Pick<SetupTarget, "packageRoot">) => string;
+export declare const soundScriptPath: (t: Pick<SetupTarget, "packageRoot">) => string;
+export declare const soundAssetPath: (t: Pick<SetupTarget, "packageRoot">) => string;
+export declare const maxGuardPath: (t: Pick<SetupTarget, "packageRoot">) => string;
 export declare function buildHookEntries(t: SetupTarget): Array<{
     event: string;
     entry: HookEntry;

@@ -254,7 +254,9 @@ program
   .description('一键配置 Cursor：写入 ~/.cursor 下的 mcp.json 和 hooks.json（改之前会备份）')
   .option('--port <number>', `聊天页端口（默认 ${DEFAULT_WEB_PORT}）`, (v) => parseInt(v, 10))
   .option('--rule', '同时在当前目录生成 .cursor/rules 规则文件（让 AI 每次都走聊天页）')
-  .option('--remove', '撤销 setup 写入的配置')
+  .option('--sound', '额外安装钩子：AI 调 collect_feedback 前响一声（仅 macOS）')
+  .option('--max-guard', '额外安装钩子：Cursor 开着 MAX / 高成本模式时拦截提问和 MCP 调用（需要 Python 3）')
+  .option('--remove', '撤销 setup 写入的配置（核心钩子和可选钩子都会撤掉）')
   .option('--dry-run', '只显示结果，不写任何文件')
   .option('--cursor-dir <path>', 'Cursor 配置目录（默认 ~/.cursor）')
   .action((options) => {
@@ -263,6 +265,8 @@ program
         ...(options.port ? { port: options.port } : {}),
         ...(options.cursorDir ? { cursorDir: options.cursorDir } : {}),
         ...(options.rule ? { ruleDir: process.cwd() } : {}),
+        ...(options.sound ? { sound: true } : {}),
+        ...(options.maxGuard ? { maxGuard: true } : {}),
         remove: !!options.remove,
         dryRun: !!options.dryRun
       });

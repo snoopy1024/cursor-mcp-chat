@@ -10,7 +10,7 @@ import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { DEFAULT_WEB_PORT } from '../types/index.js';
-import { SERVER_KEY, cliPath, hookPath, mergeHooksConfig, mergeMcpConfig, removeFromHooksConfig, removeFromMcpConfig } from './cursor-config.js';
+import { SERVER_KEY, cliPath, hookPath, maxGuardPath, mergeHooksConfig, mergeMcpConfig, removeFromHooksConfig, removeFromMcpConfig, soundAssetPath, soundScriptPath } from './cursor-config.js';
 import { RULE_FILE_NAME, buildRule } from './rule-template.js';
 export class SetupError extends Error {
 }
@@ -43,6 +43,24 @@ export function stableNodePath(execPath = process.execPath, pathEnv = process.en
         }
     }
     return execPath;
+}
+/**
+ * 在 PATH 里找 python3（Windows 上找 python.exe），给 --max-guard 用。
+ * 写进配置的必须是绝对路径：从 Dock / 开始菜单启动的 Cursor 往往没有完整的 PATH。
+ */
+export function findPython(pathEnv = process.env['PATH'], platform = process.platform) {
+    const exe = platform === 'win32' ? 'python.exe' : 'python3';
+    for (const dir of (pathEnv ?? '').split(platform === 'win32' ? ';' : ':').filter(Boolean)) {
+        const candidate = path.join(dir, exe);
+        try {
+            if (fs.statSync(candidate).isFile())
+                return candidate;
+        }
+        catch {
+            /* 这个目录里没有 python，继续找 */
+        }
+    }
+    return undefined;
 }
 /** npx 的临时缓存里的包会被清掉，写进配置的路径很快失效，必须先全局安装 */
 export function isNpxCache(packageRoot) {
@@ -87,10 +105,17 @@ function writeJson(file, before, after, dryRun) {
 }
 export function runSetup(options = {}) {
     const cursorDir = options.cursorDir ?? path.join(os.homedir(), '.cursor');
+    const platform = options.platform ?? process.platform;
+    // --remove 一律撤掉全部（核心 + 可选）钩子，不看这两个选项
+    const wantSound = !!options.sound && !options.remove;
+    const wantGuard = !!options.maxGuard && !options.remove;
+    const pythonPath = wantGuard ? options.pythonPath ?? findPython(process.env['PATH'], platform) : undefined;
     const target = {
         nodePath: options.nodePath ?? stableNodePath(),
         packageRoot: options.packageRoot ?? defaultPackageRoot(),
-        ...(options.port && options.port !== DEFAULT_WEB_PORT ? { port: options.port } : {})
+        ...(options.port && options.port !== DEFAULT_WEB_PORT ? { port: options.port } : {}),
+        ...(wantSound ? { sound: true } : {}),
+        ...(wantGuard && pythonPath ? { maxGuard: true, pythonPath } : {})
     };
     const dryRun = !!options.dryRun;
     if (!options.remove) {
@@ -100,6 +125,20 @@ export function runSetup(options = {}) {
         for (const file of [cliPath(target), hookPath(target, 'claim-hook.js'), hookPath(target, 'queued-hook.js'), hookPath(target, 'stop-hook.js')]) {
             if (!fs.existsSync(file))
                 throw new SetupError(`找不到 ${file}，包没有 build 或安装不完整。`);
+        }
+        if (wantSound) {
+            if (platform !== 'darwin')
+                throw new SetupError('--sound 目前只支持 macOS（用系统自带的 afplay 播放提示音）。');
+            for (const file of [soundScriptPath(target), soundAssetPath(target)]) {
+                if (!fs.existsSync(file))
+                    throw new SetupError(`找不到 ${file}，包安装不完整。`);
+            }
+        }
+        if (wantGuard) {
+            if (!fs.existsSync(maxGuardPath(target)))
+                throw new SetupError(`找不到 ${maxGuardPath(target)}，包安装不完整。`);
+            if (!pythonPath)
+                throw new SetupError('--max-guard 需要 Python 3，但在 PATH 里没找到 python3。请先安装 Python 3 再重试。');
         }
     }
     const mcpFile = path.join(cursorDir, 'mcp.json');

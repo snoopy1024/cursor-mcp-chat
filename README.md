@@ -25,8 +25,10 @@ cursor-mcp-chat setup
 | --- | --- |
 | `--port <n>` | 聊天页端口（默认 18053） |
 | `--rule` | 同时在当前目录生成规则文件（已存在不会覆盖） |
+| `--sound` | 额外装「AI 调 `collect_feedback` 前响一声」钩子（仅 macOS，见下面「可选钩子」） |
+| `--max-guard` | 额外装「开着 MAX / 高成本模式时拦截」钩子（需要 Python 3，见下面「可选钩子」） |
 | `--dry-run` | 只显示结果，不写任何文件 |
-| `--remove` | 撤销 `setup` 写入的配置（只动本应用的条目） |
+| `--remove` | 撤销 `setup` 写入的配置（只动本应用的条目，可选钩子一并撤掉） |
 | `--cursor-dir <path>` | Cursor 配置目录（默认 `~/.cursor`） |
 
 升级：`npm update -g cursor-mcp-chat`，路径没变不用重新 `setup`；换了 Node 版本（nvm 等）后重新运行一次 `setup`。
@@ -47,6 +49,17 @@ cursor-mcp-chat setup
   | `stop-hook.js` | `stop` | AI 提前收尾、网页对话却还在等时，把 AI 叫回来继续等 |
 
 不装钩子也能用（MCP 本体独立工作），但没有真实对话标题、排队消息送达和提前收尾兜底。
+
+## 可选钩子
+
+脚本都在仓库的 `hooks/` 下（每个钩子一个文件夹，不参与编译，随包发布）。`setup` 把它们的**绝对路径**写进 `hooks.json`，由 Cursor 直接调用——所以项目目录移动或改名后，要重新运行一次 `setup`。默认不装，需要时加选项：
+
+| 选项 | 目录 | 事件 | 作用 |
+| --- | --- | --- | --- |
+| `--sound` | `hooks/feedback-sound/` | `beforeMCPExecution`（匹配 `collect_feedback`） | AI 要汇报时响一声；换铃声就覆盖同目录的 `feedback-ding.mp3` |
+| `--max-guard` | `hooks/max-guard/` | `beforeSubmitPrompt`、`beforeMCPExecution` | 对话开着 MAX 模式、或模型在你的套餐里只能以 MAX 运行时拦截，避免按 token 计费；读不到状态或出任何错都放行；日志在数据目录的 `max-guard.log`（只记模型和决定，不记提示词和工具入参） |
+
+重复运行 `setup`（比如换了 Node 版本）不会删掉已装的可选钩子；要刷新它们写进去的路径，带上同样的选项再运行一次。`--remove` 会连它们一起撤掉。
 
 ## 手动配置（不用 `setup`）
 
@@ -172,6 +185,7 @@ npm install && npm run build
 npm test
 npm run dev            # tsx watch
 node dist/cli.js setup --dry-run
+node dist/cli.js setup --sound --max-guard   # 直接从源码目录接入 Cursor（配置里写的是这个目录的路径，移动目录后重新运行）
 ```
 
 前端是 `src/static/js` 下的原生 ES 模块（`core/` + `widgets/`，每个挂件各自的 CSS 在 `src/static/css`）。`dist/` 提交在仓库里，改完源码记得 `npm run build`。源码目录运行时数据放在项目下的 `data/`（已被 git 忽略）。
