@@ -267,6 +267,16 @@ describe('setup：读写文件', () => {
 
   const readHooks = () => JSON.parse(fs.readFileSync(path.join(cursorDir, 'hooks.json'), 'utf8')).hooks;
 
+  const itUnix = process.platform === 'win32' ? test.skip : test;
+  itUnix('改写已有文件时保留原来的权限：mcp.json 里常放着 token，0600 不能变成人人可读', () => {
+    fs.mkdirSync(cursorDir, { recursive: true });
+    const secret = path.join(cursorDir, 'mcp.json');
+    fs.writeFileSync(secret, JSON.stringify({ mcpServers: { other: { command: 'x' } } }));
+    fs.chmodSync(secret, 0o600);
+    expect(run()[0]!.status).toBe('updated');
+    expect(fs.statSync(secret).mode & 0o777).toBe(0o600);
+  });
+
   test('--sound --max-guard：写进 hooks.json；--remove 全部撤掉；单纯再跑 setup 不会丢掉它们', () => {
     run({ sound: true, maxGuard: true, pythonPath: '/n/python3', platform: 'darwin' });
     expect(readHooks().beforeMCPExecution).toHaveLength(3);

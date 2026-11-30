@@ -144,6 +144,8 @@ function writeJson(file: string, before: Record<string, any> | undefined, after:
   }
   const tmp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(after, null, 2) + '\n');
+  // 保留原文件的权限：mcp.json 里常放着别的服务的 token，Cursor 建它时是 0600，改完不能变成人人可读
+  if (before) fs.chmodSync(tmp, fs.statSync(file).mode & 0o777);
   fs.renameSync(tmp, file);
   return { file, status: before ? 'updated' : 'created', ...(backup ? { backup } : {}) };
 }
