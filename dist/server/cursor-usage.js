@@ -50,6 +50,23 @@ function parseEvent(value) {
         requests: number(event['requestCount']) ?? number(event['requestsCosts']) ?? null
     };
 }
+/**
+ * 把明细接口的响应拆成（记录, 总数）。
+ * Cursor 的接口按 protobuf JSON 输出：空数组和 0 都会被省略，所以这段时间没有任何记录时，
+ * 响应就是 `{}`（或只剩其中一个字段）——这是正常的“没有用量”，不是格式变了。
+ * 只有字段对不上（不认识的字段、有记录却缺总数、列表不是数组……）才算格式有变。
+ */
+function readEventsPayload(data) {
+    const list = data['usageEventsDisplay'];
+    const count = number(data['totalUsageEventsCount']);
+    if (Array.isArray(list) && count !== undefined)
+        return { rows: list, count };
+    const recognized = 'usageEventsDisplay' in data || 'totalUsageEventsCount' in data || !Object.keys(data).length;
+    const noRows = list == null || (Array.isArray(list) && !list.length);
+    if (recognized && noRows && !count)
+        return { rows: [], count: 0 };
+    throw new CursorUsageError(502, 'Cursor 返回的用量明细格式有变');
+}
 export class CursorUsageClient {
     fetch;
     constructor(fetch = globalThis.fetch) {
@@ -138,11 +155,7 @@ export class CursorUsageClient {
         const data = await this.request(token, '/api/dashboard/get-filtered-usage-events', {
             teamId: 0, startDate: String(start), endDate: String(end), page, pageSize: PAGE_SIZE
         });
-        const rows = data['usageEventsDisplay'];
-        const count = number(data['totalUsageEventsCount']);
-        if (!Array.isArray(rows) || count === undefined) {
-            throw new CursorUsageError(502, 'Cursor 返回的用量明细格式有变');
-        }
+        const { rows, count } = readEventsPayload(data);
         const events = rows.map(parseEvent).filter((event) => !!event && event.timestamp >= start && event.timestamp <= end);
         events.sort((a, b) => b.timestamp - a.timestamp);
         return { range, start, end, total: count, page, events, hasMore: rows.length > 0 && page * PAGE_SIZE < count };

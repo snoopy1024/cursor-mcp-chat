@@ -80,6 +80,34 @@ describe('Cursor dashboard usage', () => {
     });
   });
 
+  describe('a period without any usage', () => {
+    const end = Date.parse('2026-12-01T05:16:00Z'); // 中国时间 12/01 13:16：今天还没有任何记录
+    const emptyToday = {
+      range: 'today', start: Date.parse('2026-11-30T16:00:00Z'), end, total: 0, page: 1, hasMore: false, events: []
+    };
+
+    // Cursor 的接口按 protobuf JSON 输出：空数组和 0 会被省略，没有记录时整个响应就是 {}（真实抓到的）
+    test.each([
+      ['the empty object Cursor actually sends', {}],
+      ['only a zero total', { totalUsageEventsCount: 0 }],
+      ['only an empty list', { usageEventsDisplay: [] }],
+      ['a null list', { usageEventsDisplay: null }],
+      ['a zero total sent as a string', { totalUsageEventsCount: '0', usageEventsDisplay: [] }]
+    ])('is an empty page, not a format error: %s', async (_name, body) => {
+      await expect(fromResponses(() => body).events(token, 1, end, 'today')).resolves.toEqual(emptyToday);
+    });
+
+    test.each([
+      ['fields it does not know', { unexpected: true }],
+      ['a total without its list', { totalUsageEventsCount: 3 }],
+      ['rows without a total', { usageEventsDisplay: [{ timestamp: String(end - 1) }] }],
+      ['a list that is not an array', { usageEventsDisplay: 'oops', totalUsageEventsCount: 1 }]
+    ])('still reports a changed format for %s', async (_name, body) => {
+      await expect(fromResponses(() => body).events(token, 1, end, 'today'))
+        .rejects.toMatchObject({ status: 502, message: 'Cursor 返回的用量明细格式有变' });
+    });
+  });
+
   test('sums every token class from the aggregated totals', async () => {
     const start = Date.parse('2026-11-22T16:00:00Z');
     const end = Date.parse('2026-11-27T08:30:00Z');
@@ -207,13 +235,17 @@ describe('Cursor usage events route', () => {
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
-  function setup(options: { totalsFail?: boolean } = {}) {
+  function setup(options: { totalsFail?: boolean; empty?: boolean } = {}) {
     const calls: string[] = [];
     const client = fromResponses((url, request) => {
       calls.push(url.pathname);
       if (url.pathname === '/api/dashboard/get-aggregated-usage-events') {
-        return options.totalsFail ? new Response(null, { status: 500 }) : { totalInputTokens: 1, totalOutputTokens: 2, totalCacheWriteTokens: 3, totalCacheReadTokens: 4 };
+        if (options.totalsFail) return new Response(null, { status: 500 });
+        // 没有记录时 Cursor 返回的统计：没有任何 Token 字段（真实抓到的形状）
+        return options.empty ? { totalRequestCost: 0, startDate: '0' }
+          : { totalInputTokens: 1, totalOutputTokens: 2, totalCacheWriteTokens: 3, totalCacheReadTokens: 4 };
       }
+      if (options.empty) return {}; // 没有记录时 Cursor 的明细响应就是空对象
       const { endDate } = JSON.parse(String(request.body)) as { endDate: string };
       return { totalUsageEventsCount: 1, usageEventsDisplay: [
         { timestamp: String(Number(endDate) - 1), model: 'm', tokenUsage: { inputTokens: 5 } }
@@ -274,6 +306,17 @@ describe('Cursor usage events route', () => {
     expect((result.response['events'] as unknown[]).length).toBe(1);
     await events({ range: 'week' });
     expect(count(aggregated)).toBe(2);
+  });
+
+  // 回归：今天 / 本周 / 本月还没有任何记录时，弹窗曾显示“Cursor 返回的用量明细格式有变”和“—”
+  test.each([
+    ['when the totals request has no token fields', false],
+    ['even when the totals request fails', true]
+  ])('a period without usage is an empty list with 0 tokens, not an error %s', async (_name, totalsFail) => {
+    const { events } = setup({ empty: true, totalsFail });
+    const result = await events({ range: 'today' });
+    expect(result.statusCode).toBe(200);
+    expect(result.response).toMatchObject({ success: true, range: 'today', page: 1, total: 0, hasMore: false, tokens: 0, events: [] });
   });
 
   test('defaults to the week range and rejects invalid ranges, pages and stale ends', async () => {

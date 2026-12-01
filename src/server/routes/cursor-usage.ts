@@ -150,6 +150,7 @@ export function registerCursorUsageRoutes(app: express.Application, client = new
       : undefined;
     const result = await client.events(token, page, end, range);
     checkCurrentToken(token);
-    return tokens ? { ...result, tokens: await tokens } : result;
+    // 这段时间一条记录都没有：Token 一定是 0，不用等统计结果（没有记录时统计接口返回的是另一种形状，会被当成解析失败）
+    return tokens ? { ...result, tokens: result.total === 0 ? 0 : await tokens } : result;
   }));
 }
