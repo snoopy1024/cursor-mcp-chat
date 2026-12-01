@@ -1,0 +1,12 @@
+---
+description: Forbid leaving background shell jobs behind, which trigger an extra billed turn
+alwaysApply: true
+---
+
+# No Background Shell Jobs
+
+- Never start commands in background mode (Shell `block_until_ms: 0`), and never let a foreground command time out into the background (give long commands a large enough `block_until_ms`).
+- Cursor auto-starts a new agent turn ("Briefly inform the user about the task result...") at the end of a run for every background job that finished but was not observed. That turn is billed as an extra request, and no hook can intercept it.
+- For temporary servers or browsers used to verify work, write "start -> do the work -> stop" as one foreground script that exits when done.
+- If a background job is truly unavoidable, call `AwaitShell` (`shell_id` + `block_until_ms: 0`) once for every job (including ones you killed yourself) before ending the turn.
+- This is a hard rule because every automatic turn wastes paid request quota.

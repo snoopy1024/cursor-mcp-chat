@@ -253,6 +253,17 @@ describe('setup：读写文件', () => {
     expect(fs.readFileSync(ruleFile, 'utf8')).toBe('我改过的');
   });
 
+  test('规则模板带着「不要留下后台任务」的约束，并且和 README 里贴出的原文逐字一致', () => {
+    const rule = buildRule();
+    expect(rule).toContain('block_until_ms: 0');
+    expect(rule).toContain('AwaitShell');
+
+    const readme = fs.readFileSync(path.join(process.cwd(), 'README.md'), 'utf8');
+    const fence = '```markdown\n';
+    const start = readme.indexOf(fence, readme.indexOf('`setup --rule` 生成的规则原文：')) + fence.length;
+    expect(readme.slice(start, readme.indexOf('\n```', start) + 1)).toBe(buildRule(SERVER_KEY));
+  });
+
   test('npx 临时缓存里运行：拒绝，提示先全局安装', () => {
     expect(isNpxCache('/Users/a/.npm/_npx/abc/node_modules/cursor-mcp-chat')).toBe(true);
     expect(isNpxCache('/opt/homebrew/lib/node_modules/cursor-mcp-chat')).toBe(false);
