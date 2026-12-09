@@ -1,4 +1,5 @@
 // 输入框：Enter 发送 / Shift+Enter 换行、粘贴拖拽图片、草稿；
+// 没发出去的内容按对话各存一份（文字草稿 / 图片 / 路径卡片），切换对话再切回来都还在；
 // 排版像 ChatGPT：文字在上，下面一行工具栏（左 +，右 发送）；
 // AI 在等你 -> 直接回复（placeholder「继续回复Cursor」；倒计时和「结束对话」按钮在聊天页右上角，见 end-chat.js）；
 // AI 工作中 -> 发送按钮变成「排队」：Enter 放进上方的“排队区”，AI 下次汇报时自动作为回复发出（见 auto-send.js）；
@@ -143,8 +144,8 @@ export function mountComposer(root, ctx) {
   function loadDraft() {
     const id = store.get('activeId');
     ta.value = id ? localStorage.getItem(DRAFT_PREFIX + id) || '' : '';
-    attachments.clear();
-    pathRefs.switchTo(id); // 路径卡片按对话各存一份，切回来还在
+    attachments.switchTo(id); // 图片、路径卡片都按对话各存一份，切回来还在（别在这里清空）
+    pathRefs.switchTo(id);
     autosize();
     sync();
   }
@@ -266,8 +267,9 @@ export function mountComposer(root, ctx) {
 
     if (store.get('activeId') === threadId) clearInput();
     else {
-      // 上传期间切走了：别动现在这个对话的输入框，只清原来那个对话的草稿和路径卡片
+      // 上传期间切走了：别动现在这个对话的输入框，只清原来那个对话的草稿、图片和路径卡片
       localStorage.removeItem(DRAFT_PREFIX + threadId);
+      attachments.clear(threadId);
       pathRefs.clear(threadId);
     }
     // 图片还在上传的时候 AI 汇报了：这张卡片进来时已经没有“刚变成等你回复”的那一刻了，现在就发出去
@@ -295,7 +297,7 @@ export function mountComposer(root, ctx) {
 
     const { body, refs } = splitPaths(text);
     ta.value = [body, ta.value.trim()].filter(Boolean).join('\n\n');
-    attachments.addData(data);
+    attachments.addData(threadId, data);
     pathRefs.addRefs(threadId, refs);
     saveDraft();
     autosize();
@@ -411,6 +413,7 @@ export function mountComposer(root, ctx) {
       if (prev) {
         e.preventDefault();
         ta.value = prev;
+        saveDraft(); // 召回的字也是草稿：不存的话，切走再切回来就没了
         autosize();
         sync();
       }
@@ -509,7 +512,8 @@ export function mountComposer(root, ctx) {
     prevMode = mode();
   });
   store.on(['connected', 'linkKnown'], sync);
-  store.on('threads', () => {
+  store.on('threads', (threads) => {
+    if (threads.length) attachments.prune(threads.map((t) => t.id)); // 对话被删了就清掉它没发出去的图片；列表还没加载出来时（空）不能清
     sync();
     const now = mode();
     // AI 刚开始等你：自动聚焦输入框，直接开打

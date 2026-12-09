@@ -29,7 +29,7 @@ const headText = (count, mode) => `排队 · ${count} 条${AUTO_NOTE[mode] || ''
 export function mountStaging(root, { onSend, getMode, isBusy }) {
   let editingId = null;
   let editingDraft = null; // 编辑中删图会重绘卡片，先把打到一半的字记下来
-  let live = null; // 现在画在页面上的编辑框：{ id, ta }
+  let live = null; // 现在画在页面上的编辑框：{ id, ta, keep }（keep：把打到一半的字存进卡片）
 
   // force=false 是“被动刷新”（比如对话状态更新）：正在编辑时不打断，免得丢掉打到一半的字
   function render(force = false) {
@@ -55,7 +55,18 @@ export function mountStaging(root, { onSend, getMode, isBusy }) {
     );
   }
 
+  // 编辑被打断（切走了对话 / 点开了另一张卡片来改）：不是用户按了 Esc 放弃，打到一半的字先存进卡片，别丢。
+  // 没改动、或者改完会把整张卡片清空的不存——离开不等于删除（要删请点 ✕）
+  function leaveEdit() {
+    const cur = live;
+    editingId = null;
+    editingDraft = null;
+    live = null;
+    if (cur?.ta.isConnected) cur.keep();
+  }
+
   const startEdit = (id) => {
+    if (editingId) leaveEdit();
     editingId = id;
     editingDraft = null;
     render(true);
@@ -136,7 +147,15 @@ export function mountStaging(root, { onSend, getMode, isBusy }) {
     const ta = h('textarea', { class: 'stg-edit', rows: '1', spellcheck: 'false', placeholder: '写点文字（可以留空，只发图片或路径）' });
     const parts = splitPaths(item.text); // 编辑的只是正文，路径段原样保留
     ta.value = editingDraft ?? parts.body;
-    live = { id: item.id, ta };
+    live = {
+      id: item.id,
+      ta,
+      keep: () => {
+        const typed = ta.value.trim();
+        if (typed === parts.body.trim() || (!typed && !item.images.length && !parts.refs.length)) return;
+        staged.update(threadId, item.id, { text: joinPaths(ta.value, parts.refs) });
+      },
+    };
 
     const autosize = () => {
       ta.style.height = 'auto';
@@ -184,8 +203,7 @@ export function mountStaging(root, { onSend, getMode, isBusy }) {
 
   staged.onChange(() => render(true));
   store.on('activeId', () => {
-    editingId = null;
-    editingDraft = null;
+    leaveEdit();
     render(true);
   });
   store.on('threads', (threads) => {
